@@ -1,80 +1,72 @@
-﻿using System;
-using System.IO;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
 using OPL_WpfApp.Utils;
 using userdata;
-//using System.Windows.Shapes;
+using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
 
 namespace OPL_WpfApp
 {
-    /// <summary>
-    /// preset.xaml 的交互逻辑
-    /// </summary>
     public partial class preset : Window
     {
-        string absolutePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "preset.json");
-        Net net = new Net();
+        private readonly RemoteCatalogService catalogs = new RemoteCatalogService(RemoteFiles.Default);
+
         public preset()
         {
             InitializeComponent();
             WindowHelper.CenterOnScreen(this);
-            
-            if (!File.Exists(absolutePath))
-            {
-                _ = net.GetPreset();
-            }
-            else
-            {
-                net.getjson();
-                addp();
-            }
+            Loaded += LoadPresets;
         }
-        Dictionary<string, int> Map = new Dictionary<string, int>();
-        private void addp()
+
+        private async void LoadPresets(object sender, RoutedEventArgs e)
         {
-            ComboBox box = (ComboBox)this.FindName("type");
-            int index = 0;
-            foreach (userdata.preset app in net.presetss.presets)
-            {
-                // 创建Border
-                box.Items.Add(new ComboBoxItem
-                {
-                    Content = app.Name
-                    
-                });
-                Map.Add(app.Name, index++);
-            } 
+            Loaded -= LoadPresets;
+            var cached = catalogs.ReadPresets();
+            if (cached != null)
+                ShowPresets(cached);
+
+            var latest = await catalogs.RefreshPresetsAsync();
+            if (IsLoaded)
+                ShowPresets(latest ?? cached);
+        }
+
+        private void ShowPresets(TunnelPresetCatalog catalog)
+        {
+            string selectedName = (type.SelectedItem as TunnelPreset)?.Name;
+            type.ItemsSource = catalog?.Presets;
+            type.SelectedItem = catalog?.Presets.FirstOrDefault(item => item.Name == selectedName);
+            AddPresetButton.IsEnabled = type.SelectedItem is TunnelPreset;
+            PresetStatus.Text = catalog == null ? "无法获取预设，可返回手动添加。" :
+                catalog.Presets.Count == 0 ? "暂无可用预设，可返回手动添加。" : "";
         }
 
         private void Button_Click(object sender, RoutedEventArgs e)
         {
-            ComboBox box = (ComboBox)this.FindName("type");
-            //TextBox SUIDText = (TextBox)this.FindName("SUID");
-            string game = box.Text;
-            json json = new json();
-            Logger.Log(net.presetss.presets[Map[game]].Note);
-            foreach (PrTunnel key in net.presetss.presets[Map[game]].tunnel)
+            if (!(type.SelectedItem is TunnelPreset selected))
+                return;
+
+            string uid = SUID.Text.Replace(" ", "");
+            if (string.IsNullOrWhiteSpace(uid))
             {
-                if(!json.newapp(SUID.Text.Replace(" ", ""), key.Sport, key.type, key.CPort,game))return;
-                
+                MessageBox.Show("请输入房主 UID", "提示");
+                return;
             }
-            Logger.Log("已自动添加预设" + game);
-            iNKORE.UI.WPF.Modern.Controls.MessageBox.Show(net.presetss.presets[Map[game]].Note, "提示");
-            this.Close();
+
+            var config = new json();
+            foreach (var entry in selected.Tunnel)
+                if (!config.newapp(uid, entry.SPort, entry.Type, entry.CPort, selected.Name))
+                    return;
+
+            Logger.Log("已添加预设：" + selected.Name);
+            if (!string.IsNullOrWhiteSpace(selected.Note))
+                MessageBox.Show(selected.Note, "提示");
+            DialogResult = true;
         }
 
         private void ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-
+            if (AddPresetButton != null)
+                AddPresetButton.IsEnabled = type.SelectedItem is TunnelPreset;
         }
     }
 }

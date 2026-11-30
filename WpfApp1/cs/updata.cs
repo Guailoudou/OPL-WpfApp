@@ -14,8 +14,10 @@ namespace userdata
 {
     internal class Updata
     {
+        public Task DownloadTask { get; } = Task.CompletedTask;
+
         public Updata(string url,string SaveName, string absolutePath="",bool iszip=false,
-            string expectedHash=null, string verifyPath=null)
+            string expectedHash=null, string verifyPath=null, string updaterUrl=null)
         {
             if (SaveName == "openp2p.zip" && string.IsNullOrWhiteSpace(expectedHash))
             {
@@ -31,9 +33,9 @@ namespace userdata
                 absolutePathed = Path.Combine(absolutePath, SaveName);
             if (!File.Exists(absolutePathed))
             {
-                _ = Dmfile(url, SaveName, absolutePath,iszip, expectedHash, verifyPath); //更新包
-                if(SaveName== "nvb.zip")
-                    _ = Dmfile(Net.Getmirror("https://file.gldhn.top/file/updata.exe"), "updata.exe", AppDomain.CurrentDomain.BaseDirectory);
+                DownloadTask = Dmfile(url, SaveName, absolutePath, iszip, expectedHash, verifyPath);
+                if (SaveName == "nvb.zip")
+                    _ = Dmfile(updaterUrl ?? Net.Getmirror("https://file.gldhn.top/file/updata.exe"), "updata.exe", AppDomain.CurrentDomain.BaseDirectory);
             }else
             {
                 Logger.Log($"[提示]文件已存在，无需下载：{absolutePathed}");
@@ -67,14 +69,15 @@ namespace userdata
                     {
                         string saveOPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", name);
                         string openP2pVerifyPath = name == "openp2p.zip"
-                            ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "openp2p.exe")
+                            ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", OpenP2pNode.CurrentExecutable)
                             : null;
                         bool extracted = File.Exists(saveOPath) && OPL_WpfApp.App.ExtractZipAndOverwrite(
                             saveOPath,
                             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin"),
                             openP2pVerifyPath,
                             expectedHash);
-                        MainWindow_opl.over = extracted;
+                        if (name == "openp2p.zip")
+                            MainWindow_opl.over = extracted;
                         if (extracted)
                         {
                             Logger.Log($"[提示]已完成关键文件下载！可以启动程序了");
@@ -104,7 +107,11 @@ namespace userdata
                         MessageBox.Show("关键文件下载失败，你可以尝试重启或者下载压缩包版本，如果你之前可以正常启动，可以在设置关闭openp2p文件校验后重启", "错误");
                     }
                 }
-                catch (IOException ex)
+                catch (OperationCanceledException)
+                {
+                    Logger.Log("[警告] 文件下载已取消或超时：" + name);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
                     Logger.Log($"文件操作失败: {ex.Message}");
                 }

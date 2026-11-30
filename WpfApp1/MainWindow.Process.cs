@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using iNKORE.UI.WPF.Modern.Controls;
 using OPL_WpfApp.Utils;
 using userdata;
@@ -24,19 +23,12 @@ namespace OPL_WpfApp
         public static List<UdpClientKeepAlive> udps = new List<UdpClientKeepAlive>();
         public static List<TcpClientWithKeepAlive> tcps = new List<TcpClientWithKeepAlive>();
         private Process process;
+        private Task legacyCoreDownload;
         DateTime OpenDate;
         bool fsterto = false;
         int fsterton = 0;
 
-        private void Button_Click_open(object sender, RoutedEventArgs e)
-        {
-            if(over)
-                Strapp();
-            else
-            {
-                MessageBox.Show("暂时无法启动，正在进行关键文件下载，请稍候再试，如果下载失败可以尝试下载压缩包，并解压使用，完成下载后会有日志提示", "提示");
-            }
-        }
+        private void Button_Click_open(object sender, RoutedEventArgs e) => Strapp();
 
         private void Strapp(bool isSys=false)
         {
@@ -73,45 +65,27 @@ namespace OPL_WpfApp
                 MessageBox.Show("启动报错，请查看是否启动成功，如果失败请尝试点击设置->自动添加安全中心白名单 然后重启软件\n" + ex.StackTrace, "错误");
             }
             
-            string server = ServersCombo.Text;
-            if(net.servers==null) net.getjson();
+            var node = ServersCombo.SelectedItem as OpenP2pNode;
+            sjson.getjson();
+            string executable = GetOpenP2pExecutable(node);
+            if (executable == null)
+                return;
+
             try
             {
-                foreach (var item in net.servers)
-                {
-                    if (item.ServerName == server)
-                    {
-                        sjson.getjson();
-                        sjson.SetServier(item.ServerHost, item.Token);
-                        if(item.ServerName != "主节点")
-                        {
-                            opname = "openp2p21.exe";
-                            sjson.config.LogLevel = 2;
-                            sjson.Save();
-                        }
-                        else
-                        {
-                            opname = "openp2p.exe";
-                            sjson.config.LogLevel = 1;
-                            sjson.Save();
-                        }
-                        break;
-                    }
-                }
-            }catch (Exception ex)
-            {
-                Logger.Log("[警告] 未获取到节点列表" + ex.Message);
+                if (node != null)
+                    sjson.SetServer(node);
             }
-            
-            string absolutePath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "openp2p.exe");
-            if (!File.Exists(absolutePath))
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                MessageBox.Show("程序文件丢失，无法启动，请从压缩包重新解压 bin/openp2p.exe 文件可能被杀毒删了，请为程序目录添加白名单", "警告");
-                Logger.Log("[警告] 程序文件丢失，无法启动，请从压缩包重新解压 bin/openp2p.exe 文件可能被杀毒删了，请为程序目录添加白名单");
+                Logger.Log("[错误] 无法写入节点配置：" + ex.Message);
                 return;
             }
-            else Open();
 
+            if (!Open(executable))
+                return;
+
+            lastStartedNodeId = node?.Id;
             openbutton.Content = "关闭";
             Logger.Log("-----------------------程序已开始运行请耐心等待隧道连接----------------------------","提示");
             fstert.Fill = Brushes.Orange;
@@ -121,10 +95,42 @@ namespace OPL_WpfApp
             Relist();
         }
 
-        public void Open()
+        private string GetOpenP2pExecutable(OpenP2pNode node)
+        {
+            if (node == null && !string.IsNullOrEmpty(PreferredNodeId))
+            {
+                MessageBox.Show("无法使用此前选择的节点，请在设置中刷新或重新选择。", "连接节点");
+                return null;
+            }
+
+            bool useLegacyCore = node?.UsesLegacyCore ?? (sjson.config.LogLevel == 2);
+            string executable = useLegacyCore ? OpenP2pNode.LegacyExecutable : OpenP2pNode.CurrentExecutable;
+            if (!useLegacyCore && !over)
+            {
+                MessageBox.Show("OpenP2P 核心正在更新或上次更新失败。请稍候，或重启后重试。", "提示");
+                return null;
+            }
+            if (File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", executable)))
+                return executable;
+
+            if (useLegacyCore)
+            {
+                if (legacyCoreDownload == null || legacyCoreDownload.IsCompleted)
+                {
+                    const string url = "https://file.gldhn.top/file/openp2p-r3.21.12.windows-386.zip";
+                    legacyCoreDownload = new Updata(Net.Getmirror(url), "openp2p21.zip").DownloadTask;
+                }
+                MessageBox.Show("缺少备用节点所需核心。请等待下载完成后重试。", "提示");
+            }
+            else
+                MessageBox.Show("缺少 OpenP2P 核心文件，请等待更新或从官方压缩包重新解压。", "提示");
+            return null;
+        }
+
+        private bool Open(string executable)
         {
             ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.FileName = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", opname);
+            startInfo.FileName = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", executable);
             startInfo.RedirectStandardOutput = true;
             startInfo.StandardOutputEncoding = Encoding.UTF8;
             startInfo.StandardErrorEncoding = Encoding.UTF8;
@@ -178,16 +184,16 @@ namespace OPL_WpfApp
                 process.Start();
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
+                return true;
             }
             catch (Exception ex)
             {
                 Logger.Log("[错误] 启动失败，看来被安全中心拦截" + ex.ToString());
                 MessageBox.Show("启动失败，可能被安全中心拦截了，请尝试添加排除后重新启动\r可以点击本软件设置页面右上角自动添加排除按钮后重试\r内网穿透程序常被黑客用来用来入侵企业内网，故非常容易报毒，请信任程序的安全性\r\r请进行如下操作：Windows 安全中心->病毒和威胁防护->\u201c病毒和威胁防护\u201d设置->管理设置->排除项->添加或删除排除项->添加排除项->文件夹  添加以下路径\r"+ System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin") + "\r"+AppDomain.CurrentDomain.BaseDirectory + "\n\n如果还是不行请进行如下尝试\r\nWindows 安全中心->应用和浏览器控制->智能应用控制设置->关闭", "警告");
-                if (process != null) 
-                    if(!process.HasExited)
-                        process.Kill();
+                try { if (!process.HasExited) process.Kill(); }
+                catch (InvalidOperationException) { }
                 Stop();
-                return;
+                return false;
             }
         }
 

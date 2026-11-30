@@ -84,8 +84,8 @@ namespace OPL_WpfApp
             preset ed = new preset();
             ed.Owner = this;
             ed.Topmost = true;
-            ed.ShowDialog();
-            this.Close();
+            if (ed.ShowDialog() == true)
+                Close();
         }
     }
 }

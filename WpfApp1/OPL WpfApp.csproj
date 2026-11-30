@@ -310,6 +310,9 @@
     </Compile>
     <Compile Include="cs\json.cs" />
     <Compile Include="cs\net.cs" />
+    <Compile Include="cs\RemoteCatalogs.cs" />
+    <Compile Include="cs\RemoteFiles.cs" />
+    <Compile Include="cs\UpdateService.cs" />
     <Compile Include="minui\Mult.xaml.cs">
       <DependentUpon>Mult.xaml</DependentUpon>
     </Compile>

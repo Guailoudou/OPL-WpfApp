@@ -16,6 +16,7 @@ namespace userdata
     internal class json
     {
 
+        internal const string DefaultServerHost = "api.openp2p.cn";
         int Ologv = 1; //openp2p日志等级
         public Config config;
         List<int> oindex = new List<int>();
@@ -44,7 +45,7 @@ namespace userdata
                     Node = userData.UID,
                     User = "gldoffice",
                     ShareBandwidth = 10,
-                    ServerHost = "api.openp2p.cn",
+                    ServerHost = DefaultServerHost,
                     ServerPort = 27183,
                     PublicIPPort = 0
                 },
@@ -56,12 +57,13 @@ namespace userdata
             Save();
             
         }
-        public void SetServier(string host,ulong token)
+        internal void SetServer(OpenP2pNode node)
         {
-            config.Network.ServerHost = host;
-            config.Network.Token = token;
+            config.Network.ServerHost = node.Host;
+            config.Network.Token = node.Token;
             config.Network.User = "gldoffice";
-            Logger.Log("[执行]设置服务器-" + host);
+            config.LogLevel = node.UsesLegacyCore ? 2 : 1;
+            Logger.Log("[执行]设置服务器-" + node.Host);
             Save();
         }
         public void Alloff()
@@ -359,32 +361,6 @@ namespace userdata
             return connections;
         }
     }
-    public class StringToUlongConverter : JsonConverter
-    {
-        public override bool CanConvert(Type objectType)
-        {
-            return objectType == typeof(ulong);
-        }
-
-        public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
-        {
-            //if (reader.TokenType == JsonToken.String)
-            //{
-            //    return ulong.Parse((string)reader.Value);
-            //}
-            //else if (reader.TokenType == JsonToken.Integer)
-            //{
-            return ulong.Parse(reader.Value.ToString());
-            //}
-            
-            //throw new JsonSerializationException("Unexpected token type");
-        }
-
-        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
-        {
-            writer.WriteValue(value.ToString());
-        }
-    }
     public class App
     {
         public string AppName { get; set; } //隧道名
@@ -424,50 +400,6 @@ namespace userdata
         public int LogLevel { get; set; }
     }
 
-    public class preset
-    {
-        public string Name { get; set; }
-        public string Note { get; set; }
-        public List<PrTunnel> tunnel { get; set; }
-    }
-
-    public class PrTunnel
-    {
-        public int Sport { get; set; }
-        public int CPort { get; set; }
-        public string type { get; set;}
-    }
-
-    public class Presets
-    {
-        public List<preset> presets { get; set; }
-        public int version { get; set; }
-        public string uplog { get; set; }
-        public string upurl { get; set; }
-        public string uphash { get; set; }
-        public string opurl { get; set; }
-        public string ophash { get; set; }
-        public List<servers> servers { get; set; }
-    }
-    public class UpdateInfo
-    {
-        public int version { get; set; }
-        public string upurl { get; set; }
-        public string uphash { get; set; }
-        public string opversion { get; set; }
-        public string opurl { get; set; }
-        public string ophash { get; set; }
-        public string etversion { get; set; }
-        public string eturl { get; set; }
-        public string ethash { get; set; }
-    }
-    public class servers
-    {
-        public string ServerHost { get; set; }
-        public string ServerName { get; set; }
-        [JsonConverter(typeof(StringToUlongConverter))]
-        public ulong Token { get; set; }
-    }
     public class ConnectionInfo
     {
         public string Protocol { get; set; }

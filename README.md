@@ -18,6 +18,10 @@ mc使用看[这里](https://blog.gldhn.top/2024/04/22/opl_mc/)，其他的也可
 
 
 
+## 维护
+
+- [远程节点、隧道预设与发布说明的迁移和维护](docs/remote-config.md)
+
 ## Star History
 
 [![Page Views Count](https://badges.toozhao.com/badges/01HYF9NYY0SAX27H0SSAB6KT5W/green.svg)](https://badges.toozhao.com/stats/01HYF9NYY0SAX27H0SSAB6KT5W "Get your own page views count badge on badges.toozhao.com")

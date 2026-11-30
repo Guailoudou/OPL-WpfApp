@@ -124,16 +124,19 @@ namespace OPL_WpfApp
                 }
             }
 
-            // 应用程序启动时的自定义逻辑
+            // Clear an abandoned update before the main window starts a new check.
+            string savePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "nvb.zip");
+            try { File.Delete(savePath); }
+            catch (DirectoryNotFoundException) { }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Logger.Log("[警告] 无法清理上次下载的更新包：" + ex.Message);
+            }
+
             var mainWindow = new MainWindow_opl(args);
             mainWindow.Show();
             if (elevationError != null)
                 ShowElevationFailure(mainWindow, elevationError);
-            string savePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "nvb.zip");
-            if (File.Exists(savePath))
-            {
-                File.Delete(savePath);
-            }
             
         }
 
@@ -151,22 +154,24 @@ namespace OPL_WpfApp
             string saveOPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "openp2p.zip");
             if (File.Exists(saveOPath))
             {
-                Net coreUpdate = new Net();
-                if (coreUpdate.getupdate() && !string.IsNullOrWhiteSpace(coreUpdate.updateInfo.ophash))
+                var update = UpdateService.Default.ReadCached();
+                if (new set().settings.Auto_upop && UpdateInfo.IsMd5(update?.OpHash))
                 {
                     string binPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin");
-                    ExtractZipAndOverwrite(saveOPath, binPath, Path.Combine(binPath, "openp2p.exe"), coreUpdate.updateInfo.ophash);
+                    ExtractZipAndOverwrite(saveOPath, binPath, Path.Combine(binPath, OpenP2pNode.CurrentExecutable), update.OpHash);
                 }
             }
             if (File.Exists(savePath))
             {
-                Net net = new Net();
-                if (!net.getupdate())
+                if (!new set().settings.Auto_up)
+                    return;
+                var update = UpdateService.Default.ReadCached();
+                if (update == null || update.Version <= Net.Getpvn() || !UpdateInfo.IsMd5(update.UpHash))
                     return;
                 string pathToExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "updata.exe");
                 ProcessStartInfo startInfo = new ProcessStartInfo();
                 startInfo.FileName = pathToExe;
-                startInfo.Arguments = net.updateInfo.uphash + " " +Process.GetCurrentProcess().MainModule.FileName;
+                startInfo.Arguments = $"{update.UpHash.ToLowerInvariant()} \"{Process.GetCurrentProcess().MainModule.FileName}\"";
                 startInfo.UseShellExecute = true;
                 startInfo.WorkingDirectory = Path.GetDirectoryName(pathToExe);
                 startInfo.CreateNoWindow = true; // 不显示新的命令行窗口

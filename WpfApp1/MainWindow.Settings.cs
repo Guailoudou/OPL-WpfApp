@@ -154,7 +154,6 @@ namespace OPL_WpfApp
 
         private void Auto_open(object sender, RoutedEventArgs e)
         {
-            set set = new set();
             set.settings.Auto_open = true;
             set.Write();
         }
@@ -166,7 +165,6 @@ namespace OPL_WpfApp
 
         private void UnAuto_open(object sender, RoutedEventArgs e)
         {
-            set set = new set();
             set.settings.Auto_open = false;
             set.Write();
         }
@@ -239,7 +237,7 @@ namespace OPL_WpfApp
             }
         }
 
-        private void Initialization(bool temp =false)
+        private void Initialization()
         {
             if (set.settings.Auto_upop)
             {
@@ -256,7 +254,6 @@ namespace OPL_WpfApp
             if (set.settings.Auto_open)
             {
                 Autoup_openn.IsChecked = true;
-                if(!temp)Strapp();
             }
             try
             {
@@ -280,11 +277,6 @@ namespace OPL_WpfApp
             if (set.settings.CleanLogOnExit)
             {
                 CleanLogCheck.IsChecked = true;
-            }
-            if (sjson.config.LogLevel == 2)
-            {
-                sjson.config.LogLevel = 1;
-                sjson.Save();
             }
             Autoup_bootn.Checked += Auto_boot;
             Autoup_bootn.Unchecked += UnAuto_boot;

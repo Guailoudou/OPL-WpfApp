@@ -25,7 +25,7 @@ namespace userdata
             try
             {
                 string jsonCont = File.ReadAllText(filePath);
-                settings = JsonConvert.DeserializeObject<settings>(jsonCont);
+                settings = JsonConvert.DeserializeObject<settings>(jsonCont) ?? new settings();
 
             }
             catch (JsonException je)
@@ -89,6 +89,7 @@ namespace userdata
         public bool beta { get; set; } = false;
         [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
         public List<string> EasyTierPeers { get; set; } = new List<string> { "tcp://p.gldhn.top:11010" };
+        public string OpenP2pNodeId { get; set; }
         public List<ispinfo> ispinfos { get; set; } = new List<ispinfo>();
         public string LastNoticeTime { get; set; } = ""; // 上次已读公告的时间
     }

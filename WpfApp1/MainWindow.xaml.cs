@@ -1,6 +1,7 @@
 ﻿using iNKORE.UI.WPF.Modern;
 using iNKORE.UI.WPF.Modern.Controls;
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using userdata;
 using OPL_WpfApp.easyTier;
@@ -23,6 +24,7 @@ namespace OPL_WpfApp
         private etstart ets;
         set set = new set();
         Net net = new Net();
+        private readonly RemoteCatalogService catalogs = new RemoteCatalogService(RemoteFiles.Default);
 
         private bool _on;
         private bool _eton;
@@ -38,7 +40,6 @@ namespace OPL_WpfApp
         }
         public static bool over = true;
         int tcpnum = 0;
-        string opname = "openp2p.exe";
         NotifyIcon notifyIcon;
 
         public MainWindow_opl(string[] args)
@@ -69,7 +70,9 @@ namespace OPL_WpfApp
             }
             else GetTheme();
             
-            _ = net.GetPreset(ServersCombo);
+            var cachedNodes = catalogs.ReadNodes();
+            if (cachedNodes != null)
+                ShowOpenP2pNodes(cachedNodes);
             _ = net.Getthank(thank);
             _ = CheckAndShowNewNotices();
             Relist();
@@ -103,6 +106,24 @@ namespace OPL_WpfApp
                     this.Show(o, e);
                 }
             };
+
+            if (set.settings.Auto_open)
+            {
+                if (ServersCombo.SelectedItem != null || string.IsNullOrEmpty(PreferredNodeId))
+                    Strapp();
+                else
+                    Logger.Log("[提示] 无法加载曾选节点，本次跳过自动开启；请刷新或重新选择节点");
+            }
+
+            _ = RefreshOpenP2pNodes();
+            _ = UpdateService.Default.CheckAsync(set.settings);
+            _ = ShowReleaseNotesAsync();
+        }
+
+        private async Task ShowReleaseNotesAsync()
+        {
+            string notes = await catalogs.ReadReleaseNotesAsync(Net.Getpvn());
+            Uplog.Log(notes ?? "暂时无法获取更新日志。");
         }
 
         private void UpdateActionAvailability()
@@ -115,6 +136,7 @@ namespace OPL_WpfApp
             }
 
             bool canEdit = !on;
+            ServersCombo.IsEnabled = canEdit;
             QuickAddButton.IsEnabled = canEdit;
             NewConnectionButton.IsEnabled = canEdit;
             CloseAllButton.IsEnabled = canEdit;

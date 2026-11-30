@@ -318,7 +318,9 @@
                                     <StackPanel>
                                         <TextBlock Text="连接节点" Style="{StaticResource SectionTitle}"/>
                                         <TextBlock Text="参与者必须使用相同节点。备用节点仅建议在主节点失效时临时使用。" Style="{StaticResource Caption}" Margin="0,0,0,12"/>
-                                        <ComboBox x:Name="ServersCombo" SelectionChanged="ServersCombo_SelectionChanged"><ComboBoxItem Content="正在获取节点…" IsSelected="True"/></ComboBox>
+                                        <ComboBox x:Name="ServersCombo" DisplayMemberPath="Name" SelectionChanged="ServersCombo_SelectionChanged"/>
+                                        <TextBlock x:Name="NodesStatusText" Text="正在获取节点…" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                        <Button x:Name="RefreshNodesButton" Content="刷新节点" HorizontalAlignment="Left" Margin="0,8,0,0" Click="RefreshNodesButton_Click"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource Card}">

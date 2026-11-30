@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -30,6 +31,9 @@ namespace OPL_WpfApp
                 MessageBox.Show("操作太频繁，请稍后再试 (请至少间隔 1s，防止出现 BUG)", "警告");
                 return;
             }
+            if (!tunnel.getruning() && GetOpenP2pExecutable(ServersCombo.SelectedItem as OpenP2pNode) == null)
+                return;
+
             int port = 25674;
             string linkcode = $"2:{userData.UID}:{port}:{port}";
             if (tunbutton.Content.ToString() == "创建/开启网络")
@@ -48,7 +52,7 @@ namespace OPL_WpfApp
             
             sjson.getjson();
             sjson.Alloff();
-            if (over) Strapp();
+            Strapp();
         }
 
         private void jointun(object sender, RoutedEventArgs e)
@@ -73,6 +77,9 @@ namespace OPL_WpfApp
             int cport = 25674;
             if (tunjoinbutton.Content.ToString() == "连接网络")
             {
+                if (GetOpenP2pExecutable(ServersCombo.SelectedItem as OpenP2pNode) == null)
+                    return;
+
                 tunbutton.IsEnabled = false;
                 id = int.Parse(tunip.Text.Replace(" ", ""));
                 cport = int.Parse(tunport.Text.Replace(" ", ""));
@@ -98,7 +105,7 @@ namespace OPL_WpfApp
             }
             tunnel.OpenTunnel(tunjoinbutton, id, cport);
             iptext.Text = $"10.0.23.{id}";
-            if (over) Strapp();
+            Strapp();
         }
 
         private void copytunip(object sender, RoutedEventArgs e)
@@ -207,37 +214,72 @@ namespace OPL_WpfApp
             catch (Exception ex) { Logger.Log($"[错误]打开 EasyTier 帮助失败：{ex.Message}"); }
         }
 
-        private void ServersCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        private bool applyingNodeCatalog;
+        private string lastStartedNodeId;
+        private string PreferredNodeId => string.IsNullOrEmpty(set.settings.OpenP2pNodeId)
+            ? lastStartedNodeId : set.settings.OpenP2pNodeId;
+
+        private async void RefreshNodesButton_Click(object sender, RoutedEventArgs e) => await RefreshOpenP2pNodes();
+
+        private async Task RefreshOpenP2pNodes()
         {
-            string server;
-            if (ServersCombo.SelectedValue != null)
-                server = ServersCombo.SelectedValue.ToString();
-            else
+            if (sjson?.config?.Network == null)
                 return;
-            if(server == "System.Windows.Controls.ComboBoxItem: 获取 ing") return;
-            server = server.Replace("System.Windows.Controls.ComboBoxItem: ", "");
-            if(net.servers==null)net.getjson();
+
+            RefreshNodesButton.IsEnabled = false;
             try
             {
-                foreach (var item in net.servers)
-                {
-                    if (item.ServerName == server)
-                    {
-                        if (item.ServerName != "主节点")
-                        {
-                            opname = "openp2p21.exe";
-                            string filename = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", opname);
-                            if (!File.Exists(filename))
-                            {
-                                new Updata(Net.Getmirror("https://file.gldhn.top/file/openp2p-r3.21.12.windows-386.zip"), "openp2p21.zip");
-                            }
-                        }
-                        break;
-                    }
-                }
+                var catalog = await catalogs.RefreshNodesAsync();
+                if (catalog != null)
+                    ShowOpenP2pNodes(catalog);
+                else if (ServersCombo.Items.Count == 0)
+                    NodesStatusText.Text = string.IsNullOrEmpty(PreferredNodeId)
+                        ? "无法获取推荐节点；可继续使用本地配置。"
+                        : "无法加载曾选节点，请联网刷新后再试。";
             }
-            catch (Exception)
+            finally
             {
+                RefreshNodesButton.IsEnabled = true;
+            }
+        }
+
+        private void ShowOpenP2pNodes(NodeCatalog catalog)
+        {
+            string preferred = PreferredNodeId;
+            string configuredHost = sjson.config.Network.ServerHost;
+            bool allowDefault = !on && (string.IsNullOrEmpty(configuredHost) ||
+                string.Equals(configuredHost.TrimEnd('.'), json.DefaultServerHost, StringComparison.OrdinalIgnoreCase));
+            var selected = catalog.Select(preferred, configuredHost, allowDefault);
+            applyingNodeCatalog = true;
+            try
+            {
+                ServersCombo.ItemsSource = catalog.Nodes;
+                ServersCombo.SelectedItem = selected;
+            }
+            finally
+            {
+                applyingNodeCatalog = false;
+            }
+
+            NodesStatusText.Text = selected != null ? "" :
+                !string.IsNullOrEmpty(preferred) ? "此前选择的节点已不在推荐列表中。现有连接不受影响；下次启动前请重新选择。" :
+                "未选择推荐节点；可继续使用本地配置。";
+        }
+
+        private void ServersCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (applyingNodeCatalog || on || !(ServersCombo.SelectedItem is OpenP2pNode selected))
+                return;
+
+            set.settings.OpenP2pNodeId = selected.Id;
+            NodesStatusText.Text = "";
+            try
+            {
+                set.Write();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Logger.Log("[警告] 无法保存节点选择，仅在本次运行生效");
             }
         }
     }
