@@ -39,7 +39,7 @@ namespace userdata
             var update = manifest.Value;
             string PackageUrl(string url) => manifest.FromMirror ? RemoteFiles.ToMirror(url) : url;
 
-            if (update.Version > Net.Getpvn())
+            if (update.IsNewerThanCurrent())
             {
                 if (!preferences.Auto_up)
                     Logger.Log("[提示] 有新版主程序，但自动更新已关闭");
@@ -76,8 +76,8 @@ namespace userdata
 
     internal sealed class UpdateInfo
     {
-        [JsonProperty(Required = Required.Always)]
-        public int Version { get; set; }
+        public int? Version { get; set; }
+        public string AppVersion { get; set; }
         public string UpUrl { get; set; }
         public string UpHash { get; set; }
         public string OpUrl { get; set; }
@@ -85,10 +85,29 @@ namespace userdata
         public string EtUrl { get; set; }
         public string EtHash { get; set; }
 
+        public bool IsNewerThanCurrent()
+        {
+            var remote = userdata.AppVersion.ParseSemVer(AppVersion);
+            if (remote != null)
+                return remote > userdata.AppVersion.Parsed;
+            return Version.HasValue && Version.Value > userdata.AppVersion.LegacyVersionCode;
+        }
+
         public static UpdateInfo Parse(string text)
         {
             var manifest = JsonConvert.DeserializeObject<UpdateInfo>(text);
-            return manifest?.Version >= 0 ? manifest : null;
+            if (manifest == null)
+                return null;
+
+            bool hasAppVersion = !string.IsNullOrWhiteSpace(manifest.AppVersion);
+            if (hasAppVersion && userdata.AppVersion.ParseSemVer(manifest.AppVersion) == null)
+                return null;
+            if (manifest.Version.HasValue && manifest.Version.Value < 0)
+                return null;
+            if (!hasAppVersion && !manifest.Version.HasValue)
+                return null;
+
+            return manifest;
         }
 
         public static bool IsDownload(string url, string hash) => IsMd5(hash) &&

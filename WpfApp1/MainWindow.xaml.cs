@@ -62,7 +62,7 @@ namespace OPL_WpfApp
             this.DataContext = userData;
             OperatingSystem os = Environment.OSVersion;
             Version vers = os.Version;
-            Logger.Log($"[信息] 程序启动，当前版本：{Getversion()}，更新包号：{Net.Getpvn()}，系统版本：{vers}");
+            Logger.Log($"[信息] 程序启动，当前版本：{AppVersion.Display}，系统版本：{vers}");
             if (vers.Major <= 6 && vers.Minor <= 1)
             {
                 ThemeManager.Current.ApplicationTheme = ApplicationTheme.Dark;
@@ -78,7 +78,7 @@ namespace OPL_WpfApp
             Relist();
             UID.Text = sjson.config.Network.Node;
             share.Text = sjson.config.Network.ShareBandwidth.ToString();
-            ver.Content = Getversion() + " - "+ Net.Getpvn();
+            ver.Content = AppVersion.Display;
             string bgColor = ExtractBackgroundColor(args);
             if(bgColor != null) ColorBlock.SelectColor = new System.Windows.Media.SolidColorBrush(set.ParseColor(bgColor));
             
@@ -122,7 +122,7 @@ namespace OPL_WpfApp
 
         private async Task ShowReleaseNotesAsync()
         {
-            string notes = await catalogs.ReadReleaseNotesAsync(Net.Getpvn());
+            string notes = await catalogs.ReadReleaseNotesAsync(AppVersion.Current);
             Uplog.Log(notes ?? "暂时无法获取更新日志。");
         }
 

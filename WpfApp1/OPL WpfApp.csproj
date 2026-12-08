@@ -308,6 +308,7 @@
     <Compile Include="minui\edit.xaml.cs">
       <DependentUpon>edit.xaml</DependentUpon>
     </Compile>
+    <Compile Include="cs\AppVersion.cs" />
     <Compile Include="cs\json.cs" />
     <Compile Include="cs\net.cs" />
     <Compile Include="cs\RemoteCatalogs.cs" />

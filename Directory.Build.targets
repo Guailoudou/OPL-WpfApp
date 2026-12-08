@@ -1,0 +1,24 @@
+<Project>
+  <Target Name="GenerateAppVersionInfo" BeforeTargets="CoreCompile" Condition="'$(AppVersion)' != '' and '$(Language)' == 'C#'">
+    <PropertyGroup>
+      <_GeneratedVersionFile>$(IntermediateOutputPath)AppVersion.g.cs</_GeneratedVersionFile>
+      <_AssemblyVersion>$(AppVersion).0</_AssemblyVersion>
+    </PropertyGroup>
+    <ItemGroup>
+      <_VersionAttributes Include="System.Reflection.AssemblyVersionAttribute">
+        <_Parameter1>$(_AssemblyVersion)</_Parameter1>
+      </_VersionAttributes>
+      <_VersionAttributes Include="System.Reflection.AssemblyFileVersionAttribute">
+        <_Parameter1>$(_AssemblyVersion)</_Parameter1>
+      </_VersionAttributes>
+      <_VersionAttributes Include="System.Reflection.AssemblyInformationalVersionAttribute">
+        <_Parameter1>$(AppVersion)</_Parameter1>
+      </_VersionAttributes>
+    </ItemGroup>
+    <WriteCodeFragment Language="C#" OutputFile="$(_GeneratedVersionFile)" AssemblyAttributes="@(_VersionAttributes)" />
+    <ItemGroup>
+      <Compile Include="$(_GeneratedVersionFile)" />
+      <FileWrites Include="$(_GeneratedVersionFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

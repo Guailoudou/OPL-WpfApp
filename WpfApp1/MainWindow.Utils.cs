@@ -19,14 +19,6 @@ namespace OPL_WpfApp
     /// </summary>
     public partial class MainWindow_opl : Window
     {
-        private string Getversion() // 获取文件版本号
-        {
-            Assembly assembly = Assembly.GetExecutingAssembly();
-            FileVersionInfo fileVersionInfo = FileVersionInfo.GetVersionInfo(assembly.Location);
-            string version = fileVersionInfo.FileVersion;
-            return version;
-        }
-
         private void share_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
         {
             string sshare = share.Text;

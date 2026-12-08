@@ -16,11 +16,6 @@ namespace userdata
 {
     internal class Net
     {
-        private static readonly int pvn = 81;//协议版本号
-        public static int Getpvn()
-        {
-            return pvn;
-        }
         public static bool ismirror = false;
         public async Task Getthank(TextBox text)
         {

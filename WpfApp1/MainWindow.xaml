@@ -369,7 +369,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Ellipse x:Name="fstert" Fill="Gray" Stroke="#667F7F7F" Width="10" Height="10" Margin="0,0,8,0"/>
                 <TextBlock Grid.Column="1" x:Name="ServiceStatusText" Text="服务未启动" VerticalAlignment="Center"/>
-                <Label Grid.Column="2" x:Name="ver" Content="v1.0.1.9" Padding="12,0,0,0" VerticalAlignment="Center"
+                <Label Grid.Column="2" x:Name="ver" Content="v0.0.0" Padding="12,0,0,0" VerticalAlignment="Center"
                        Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
                 <Button Grid.Column="4" Content="导出连接码" Click="Outlist" Margin="0,0,8,0"/>
                 <Button Grid.Column="5" Content="生成联机码" Click="Multput" Margin="0,0,8,0"/>

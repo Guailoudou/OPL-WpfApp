@@ -160,10 +160,13 @@ namespace userdata
             return legacy.Value;
         }
 
-        public async Task<string> ReadReleaseNotesAsync(int pvn)
+        public async Task<string> ReadReleaseNotesAsync(string version)
         {
-            string cache = $"release-{pvn}.md";
-            var release = await files.FetchAsync($"releases/{pvn}.md", NonEmptyText);
+            if (string.IsNullOrWhiteSpace(version))
+                return null;
+
+            string cache = $"release-{version}.md";
+            var release = await files.FetchAsync($"releases/{version}.md", NonEmptyText);
             if (release != null)
             {
                 files.WriteCache(cache, release.Content);

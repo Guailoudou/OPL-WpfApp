@@ -1,6 +1,7 @@
 {
-  "version": 0,
-  "upurl": "https://file.gldhn.top/file/uppack/APP_VERSION-PVN.zip",
+  "version": 1000006,
+  "appVersion": "1.0.6",
+  "upurl": "https://file.gldhn.top/file/uppack/1.0.6.zip",
   "uphash": "APP_PACKAGE_MD5",
   "opversion": "OPENP2P_VERSION",
   "opurl": "https://file.gldhn.top/file/openp2p-OPENP2P_VERSION.windows-386.zip",

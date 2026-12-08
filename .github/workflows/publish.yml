@@ -1,19 +1,38 @@
 name: Build and Publish
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [master]
     paths-ignore:
       - "**.md"
+      - "!remote-config/releases/**"
       - .gitignore
       - LICENSE
   pull_request:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Workflow action"
+        required: true
+        default: "build"
+        type: choice
+        options:
+          - build
+          - sync-remote-config
+          - publish
+      version:
+        description: "Optional SemVer override for sync-remote-config (defaults to Directory.Build.props)"
+        required: false
+        default: ""
+        type: string
 
 jobs:
   build:
-    if: github.event_name != 'push'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'build')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +40,9 @@ jobs:
       - uses: nuget/setup-nuget@v2
       - run: nuget restore "OPL WpfApp.sln"
       - run: msbuild /p:Configuration=Release /p:Platform="Any CPU" "OPL WpfApp.sln"
+      - name: Validate local remote config
+        shell: pwsh
+        run: .\scripts\Publish-RemoteConfig.ps1 -ValidateLocal
       - uses: actions/upload-artifact@v4
         with:
           name: build-output
@@ -30,73 +52,147 @@ jobs:
           retention-days: 7
 
   check:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode != 'build')
     runs-on: windows-latest
     outputs:
       app_update: ${{ steps.updates.outputs.app_update }}
-      app_pvn: ${{ steps.updates.outputs.app_pvn }}
+      app_version: ${{ steps.updates.outputs.app_version }}
+      app_version_code: ${{ steps.updates.outputs.app_version_code }}
       app_zip: ${{ steps.updates.outputs.app_zip }}
       core_update: ${{ steps.updates.outputs.core_update }}
       core_version: ${{ steps.updates.outputs.core_version }}
       migration: ${{ steps.updates.outputs.migration }}
+      config_update: ${{ steps.updates.outputs.config_update }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate local remote config
+        shell: pwsh
+        run: .\scripts\Publish-RemoteConfig.ps1 -ValidateLocal
+
       - name: Clone update sources
         shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_MODE: ${{ inputs.mode }}
         run: |
-          git clone https://github.com/Guailoudou/urlfile.git urlfile-repo
-          git clone https://github.com/Guailoudou/openp2p.git openp2p-repo
+          git -c core.autocrlf=false clone https://github.com/Guailoudou/urlfile.git urlfile-repo
+          if ($LASTEXITCODE -ne 0) { throw "Failed to clone urlfile repository." }
+          if ($env:EVENT_NAME -ne 'workflow_dispatch' -or $env:DISPATCH_MODE -ne 'sync-remote-config') {
+            git clone https://github.com/Guailoudou/openp2p.git openp2p-repo
+            if ($LASTEXITCODE -ne 0) { throw "Failed to clone openp2p repository." }
+          }
 
       - name: Check updates
         id: updates
         shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_MODE: ${{ inputs.mode }}
+          VERSION_OVERRIDE: ${{ inputs.version }}
         run: |
-          $netCs = Get-Content "WpfApp1\cs\net.cs" -Raw
-          $pvn = [int][regex]::Match($netCs, 'pvn\s*=\s*(\d+)').Groups[1].Value
-          $assemblyInfo = Get-Content "WpfApp1\Properties\AssemblyInfo.cs" -Raw
-          $version = [regex]::Match($assemblyInfo, 'AssemblyFileVersion\("([^"]+)"\)').Groups[1].Value
+          $semVerPattern = '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z'
+          $isManualSync = $env:EVENT_NAME -eq 'workflow_dispatch' -and $env:DISPATCH_MODE -eq 'sync-remote-config'
+          $isManualPublish = $env:EVENT_NAME -eq 'workflow_dispatch' -and $env:DISPATCH_MODE -eq 'publish'
 
-          $protocol = Get-Content "openp2p-repo\core\protocol.go" -Raw
-          $coreVersion = [regex]::Match($protocol, 'OpenP2PVersion\s*=\s*"([^"]+)"').Groups[1].Value
-          if (!$coreVersion) { throw "OpenP2PVersion not found" }
+          [xml]$props = Get-Content "Directory.Build.props" -Raw
+          $appVersion = $props.SelectSingleNode('/Project/PropertyGroup/AppVersion').InnerText.Trim()
+          if ($isManualSync -and -not [string]::IsNullOrWhiteSpace($env:VERSION_OVERRIDE)) {
+            $appVersion = $env:VERSION_OVERRIDE.Trim()
+          }
+          if ($appVersion -cnotmatch $semVerPattern) {
+            throw "Invalid SemVer AppVersion: $appVersion"
+          }
+          $parts = $appVersion.Split('.') | ForEach-Object { [int]$_ }
+          $versionCode = $parts[0] * 1000000 + [Math]::Min($parts[1], 999) * 1000 + [Math]::Min($parts[2], 999)
 
           $updatePath = "urlfile-repo\file\json\update.json"
           $migration = !(Test-Path $updatePath)
           if ($migration) {
             $published = Get-Content "urlfile-repo\file\json\preset.json" -Raw | ConvertFrom-Json
-            $publishedPvn = [int]$published.version
+            $publishedVersionCode = [int]$published.version
+            $publishedAppVersion = ""
             $publishedCoreVersion = [regex]::Match($published.opurl, 'openp2p-(?:r)?([0-9.]+)\.windows-386\.zip').Groups[1].Value
           } else {
             $published = Get-Content $updatePath -Raw | ConvertFrom-Json
-            $publishedPvn = [int]$published.version
+            $publishedVersionCode = [int]$published.version
+            $publishedAppVersion = if ($published.PSObject.Properties['appVersion'] -and $published.appVersion -cmatch $semVerPattern) { [string]$published.appVersion } else { "" }
             $publishedCoreVersion = $published.opversion
           }
 
-          "app_update=$($pvn -gt $publishedPvn)".ToLower() >> $env:GITHUB_OUTPUT
-          "app_pvn=$pvn" >> $env:GITHUB_OUTPUT
-          "app_zip=$version-$pvn.zip" >> $env:GITHUB_OUTPUT
-          "core_update=$($coreVersion -ne $publishedCoreVersion)".ToLower() >> $env:GITHUB_OUTPUT
+          if ($isManualSync) {
+            $appUpdate = $false
+            $coreUpdate = $false
+            $coreVersion = ""
+          } else {
+            $protocol = Get-Content "openp2p-repo\core\protocol.go" -Raw
+            $coreVersion = [regex]::Match($protocol, 'OpenP2PVersion\s*=\s*"([^"]+)"').Groups[1].Value
+            if (!$coreVersion) { throw "OpenP2PVersion not found" }
+            if ($publishedAppVersion) {
+              $appUpdate = [version]$appVersion -gt [version]$publishedAppVersion
+            } else {
+              $appUpdate = $versionCode -gt $publishedVersionCode
+            }
+            $coreUpdate = $coreVersion -ne $publishedCoreVersion
+          }
+
+          $hasLocalConfig = (Test-Path "remote-config\nodes-v1.json") -or
+            (Test-Path "remote-config\tunnel-presets-v1.json") -or
+            ((Test-Path "remote-config\releases") -and
+              @(Get-ChildItem "remote-config\releases" -File -Filter "*.md").Count -gt 0)
+          $missingLocalAsset = !(Test-Path "remote-config\nodes-v1.json") -or
+            !(Test-Path "remote-config\tunnel-presets-v1.json") -or
+            !(Test-Path "remote-config\releases\$appVersion.md")
+
+          $configUpdate = $false
+          if ($isManualSync -or $isManualPublish -or $hasLocalConfig) {
+            .\scripts\Publish-RemoteConfig.ps1 -UrlfileRoot urlfile-repo -Version $appVersion
+            $urlfileChanged = [bool](git -C urlfile-repo status --porcelain)
+            if ($isManualSync -or $isManualPublish) {
+              $configUpdate = $urlfileChanged -or $missingLocalAsset
+            } else {
+              $configUpdate = $urlfileChanged
+            }
+          }
+
+          "app_update=$appUpdate".ToLower() >> $env:GITHUB_OUTPUT
+          "app_version=$appVersion" >> $env:GITHUB_OUTPUT
+          "app_version_code=$versionCode" >> $env:GITHUB_OUTPUT
+          "app_zip=$appVersion.zip" >> $env:GITHUB_OUTPUT
+          "core_update=$coreUpdate".ToLower() >> $env:GITHUB_OUTPUT
           "core_version=$coreVersion" >> $env:GITHUB_OUTPUT
           "migration=$migration".ToLower() >> $env:GITHUB_OUTPUT
-          Write-Host "Main project: $pvn; published: $publishedPvn"
-          Write-Host "OpenP2P: $coreVersion; published: $publishedCoreVersion"
+          "config_update=$configUpdate".ToLower() >> $env:GITHUB_OUTPUT
+          Write-Host "Main project: $appVersion (code $versionCode); published: $(if ($publishedAppVersion) { $publishedAppVersion } else { "code $publishedVersionCode" }); update: $appUpdate"
+          Write-Host "OpenP2P: $coreVersion; published: $publishedCoreVersion; update: $coreUpdate"
+          Write-Host "Remote config: local=$hasLocalConfig; missing_local=$missingLocalAsset; update=$configUpdate"
 
   publish:
     needs: check
-    if: needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true'
+    if: needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true' || needs.check.outputs.config_update == 'true'
     runs-on: windows-latest
     environment: release
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-urlfile
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
       - name: Clone publishing repositories
         shell: pwsh
+        env:
+          CORE_UPDATE: ${{ needs.check.outputs.core_update }}
         run: |
-          git clone https://github.com/Guailoudou/urlfile.git urlfile-repo
-          git clone https://github.com/Guailoudou/openp2p.git openp2p-repo
+          git -c core.autocrlf=false clone https://github.com/Guailoudou/urlfile.git urlfile-repo
+          if ($LASTEXITCODE -ne 0) { throw "Failed to clone urlfile repository." }
           git -C urlfile-repo config user.name "github-actions[bot]"
           git -C urlfile-repo config user.email "github-actions[bot]@users.noreply.github.com"
+          if ($env:CORE_UPDATE -eq 'true') {
+            git clone https://github.com/Guailoudou/openp2p.git openp2p-repo
+            if ($LASTEXITCODE -ne 0) { throw "Failed to clone openp2p repository." }
+          }
 
       - name: Setup MSBuild
         if: needs.check.outputs.app_update == 'true'
@@ -150,7 +246,13 @@ jobs:
           "zip=$coreZip" >> $env:GITHUB_OUTPUT
           "md5=$((Get-FileHash ..\openp2p.exe -Algorithm MD5).Hash.ToLower())" >> $env:GITHUB_OUTPUT
 
+      - name: Bootstrap split remote config before legacy metadata migration
+        if: needs.check.outputs.migration == 'true' && (needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true')
+        shell: pwsh
+        run: .\scripts\Publish-RemoteConfig.ps1 -UrlfileRoot urlfile-repo -Version "${{ needs.check.outputs.app_version }}" -BootstrapOnly
+
       - name: Initialize update metadata
+        if: needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true'
         shell: pwsh
         run: |
           $updatePath = "urlfile-repo\file\json\update.json"
@@ -159,7 +261,7 @@ jobs:
             $preset = Get-Content $presetPath -Raw | ConvertFrom-Json
             $oldCoreVersion = [regex]::Match($preset.opurl, 'openp2p-(?:r)?([0-9.]+)\.windows-386\.zip').Groups[1].Value
             $update = [pscustomobject]@{
-              version = 0; upurl = ""; uphash = ""
+              version = 0; appVersion = ""; upurl = ""; uphash = ""
               opversion = $oldCoreVersion; opurl = $preset.opurl; ophash = $preset.ophash
             }
             $update | ConvertTo-Json -Compress | Set-Content $updatePath -NoNewline
@@ -173,7 +275,8 @@ jobs:
           Copy-Item $appZip "urlfile-repo\file\uppack\$appZip"
           $updatePath = "urlfile-repo\file\json\update.json"
           $update = Get-Content $updatePath -Raw | ConvertFrom-Json
-          $update.version = [int]"${{ needs.check.outputs.app_pvn }}"
+          $update.version = [int]"${{ needs.check.outputs.app_version_code }}"
+          $update | Add-Member -NotePropertyName appVersion -NotePropertyValue "${{ needs.check.outputs.app_version }}" -Force
           $update.upurl = "https://file.gldhn.top/file/uppack/$appZip"
           $update.uphash = "${{ steps.app_package.outputs.md5 }}"
           $update | ConvertTo-Json -Compress | Set-Content $updatePath -NoNewline
@@ -192,7 +295,7 @@ jobs:
           $update | ConvertTo-Json -Compress | Set-Content $updatePath -NoNewline
 
       - name: Sync legacy metadata
-        if: needs.check.outputs.migration == 'true'
+        if: needs.check.outputs.migration == 'true' && (needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true')
         shell: pwsh
         run: |
           $update = Get-Content "urlfile-repo\file\json\update.json" -Raw | ConvertFrom-Json
@@ -205,12 +308,60 @@ jobs:
           $preset.ophash = $update.ophash
           $preset | ConvertTo-Json -Depth 100 -Compress | Set-Content $presetPath -NoNewline
 
-      - name: Commit and push
+      - name: Sync remote config and backfill preset.json
+        shell: pwsh
+        run: .\scripts\Publish-RemoteConfig.ps1 -UrlfileRoot urlfile-repo -Version "${{ needs.check.outputs.app_version }}" -SyncBack
+
+      - name: Commit and push urlfile
         shell: pwsh
         env:
           URLFILE_TOKEN: ${{ secrets.URLFILE_TOKEN }}
         run: |
-          git -C urlfile-repo add .
-          git -C urlfile-repo commit -m "发布更新 app=${{ needs.check.outputs.app_update }} core=${{ needs.check.outputs.core_update }}"
+          $status = git -C urlfile-repo status --porcelain
+          if (-not $status) {
+            Write-Host "No changes in urlfile-repo; skipping commit and push."
+            return
+          }
+          $configChanged = ([bool](git -C urlfile-repo status --porcelain -- file/json/nodes-v1.json file/json/tunnel-presets-v1.json file/releases file/json/preset.json)).ToString().ToLower()
+          git -C urlfile-repo add -A
+          git -C urlfile-repo commit -m "发布更新 app=${{ needs.check.outputs.app_update }} core=${{ needs.check.outputs.core_update }} config=$configChanged"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to commit changes in urlfile-repo." }
           git -C urlfile-repo remote set-url origin "https://x-access-token:$env:URLFILE_TOKEN@github.com/Guailoudou/urlfile.git"
           git -C urlfile-repo push origin main
+          if ($LASTEXITCODE -ne 0) { throw "Failed to push changes to urlfile." }
+
+      - name: Check bootstrapped remote config sync-back
+        id: sync_back
+        shell: pwsh
+        run: |
+          $changed = [bool](git status --porcelain -- remote-config)
+          "changed=$changed".ToLower() >> $env:GITHUB_OUTPUT
+
+      - name: Upload bootstrapped remote config artifact
+        if: steps.sync_back.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-config-bootstrap
+          path: remote-config/
+          retention-days: 14
+
+      - name: Commit bootstrapped remote config back to repository
+        if: steps.sync_back.outputs.changed == 'true' && startsWith(github.ref, 'refs/heads/')
+        shell: pwsh
+        env:
+          TARGET_BRANCH: ${{ github.ref_name }}
+          TARGET_VERSION: ${{ needs.check.outputs.app_version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -- remote-config
+          git commit -m "chore(remote-config): sync bootstrapped config for v$env:TARGET_VERSION [skip ci]"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to commit bootstrapped remote-config locally." }
+          $prevErrorAction = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          git push origin "HEAD:$env:TARGET_BRANCH"
+          $pushExit = $LASTEXITCODE
+          $ErrorActionPreference = $prevErrorAction
+          if ($pushExit -ne 0) {
+            Write-Host "::warning::未能将自动迁移生成的 remote-config/ 回写到分支 '$env:TARGET_BRANCH'（可能是分支保护限制）。urlfile 仓库已完成更新，请下载本次运行的 'remote-config-bootstrap' 产物并通过 PR 提交到本仓库。"
+          }

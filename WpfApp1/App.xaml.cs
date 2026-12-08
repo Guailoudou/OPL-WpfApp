@@ -166,7 +166,7 @@ namespace OPL_WpfApp
                 if (!new set().settings.Auto_up)
                     return;
                 var update = UpdateService.Default.ReadCached();
-                if (update == null || update.Version <= Net.Getpvn() || !UpdateInfo.IsMd5(update.UpHash))
+                if (update == null || !update.IsNewerThanCurrent() || !UpdateInfo.IsMd5(update.UpHash))
                     return;
                 string pathToExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "updata.exe");
                 ProcessStartInfo startInfo = new ProcessStartInfo();

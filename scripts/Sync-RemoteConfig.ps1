@@ -2,7 +2,7 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$UrlfileRoot,
-    [Parameter(Mandatory)][ValidatePattern('\A[1-9][0-9]{0,9}\z')][string]$Pvn,
+    [Parameter(Mandatory)][ValidatePattern('\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z')][string]$Version,
     [switch]$Bootstrap
 )
 
@@ -294,9 +294,11 @@ function Write-LocalFile([string]$Path, [string]$Text, [bool]$Replace) {
     }
 }
 
-[int]$pvnNumber = 0
-if (-not [int]::TryParse($Pvn, [Globalization.NumberStyles]::None, $invariant, [ref]$pvnNumber)) {
-    throw 'Pvn must be a positive 32-bit integer.'
+foreach ($segment in $Version.Split('.')) {
+    [int]$partNumber = 0
+    if (-not [int]::TryParse($segment, [Globalization.NumberStyles]::None, $invariant, [ref]$partNumber)) {
+        throw "Version segment must be a non-negative 32-bit integer: '$Version'."
+    }
 }
 if ($UrlfileRoot -match '^(?:[\\/]{2}|[a-z]+://)') { throw 'UrlfileRoot must be a local directory.' }
 $root = Get-Item -LiteralPath $UrlfileRoot -Force
@@ -312,7 +314,7 @@ $null = Test-LocalPath $releaseDir -Directory -Optional:$Bootstrap
 $legacyPath = Join-Path $jsonDir 'preset.json'
 $nodesPath = Join-Path $jsonDir 'nodes-v1.json'
 $presetsPath = Join-Path $jsonDir 'tunnel-presets-v1.json'
-$releasePath = Join-Path $releaseDir "$Pvn.md"
+$releasePath = Join-Path $releaseDir "$Version.md"
 $null = Test-LocalPath $legacyPath
 $haveNodes = Test-LocalPath $nodesPath -Optional:$Bootstrap
 $havePresets = Test-LocalPath $presetsPath -Optional:$Bootstrap
@@ -323,7 +325,7 @@ $nodeSource = if ($haveNodes) { Read-JsonFile $nodesPath 'nodes-v1.json' } else 
 $presetSource = if ($havePresets) { Read-JsonFile $presetsPath 'tunnel-presets-v1.json' } else { $legacy }
 $nodes = Read-NodeCatalog $nodeSource (-not $haveNodes)
 $presets = Read-TunnelCatalog $presetSource (-not $havePresets)
-$notes = if ($haveRelease) { Read-ConfigText $releasePath "$Pvn.md" }
+$notes = if ($haveRelease) { Read-ConfigText $releasePath "$Version.md" }
          else { Get-RequiredField $legacy.Root 'uplog' 'string' $legacy.Label }
 if ([string]::IsNullOrWhiteSpace($notes)) { throw 'Release notes must not be blank.' }
 
