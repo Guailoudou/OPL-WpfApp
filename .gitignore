@@ -360,6 +360,11 @@ MigrationBackup/
 # Ionide (cross platform F# VS Code tools) working folder
 .ionide/
 
+# Go build cache kept inside the workspace for restricted environments
+.gocache/
+.gomodcache/
+/opl-core/dist/
+
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 /openp2p_dll/openp2p_dll.vcxproj

@@ -26,7 +26,7 @@ namespace OPL_WpfApp.easyTier
         {
             this.mainWindow = mainWindow;
         }
-        public void Open(string node)
+        public void Open(string node, bool isCreate = false)
         {
             if (mainWindow.on)
             {
@@ -50,10 +50,11 @@ namespace OPL_WpfApp.easyTier
             startInfo.RedirectStandardOutput = true;
             startInfo.StandardOutputEncoding = Encoding.UTF8;
             startInfo.StandardErrorEncoding = Encoding.UTF8;
+            
             string safeLinkName = linkname.Replace("\"", "");
             startInfo.Arguments = "-d --network-name \"" + safeLinkName + "\" --network-secret \"" +
                 safeLinkName + "\" -p \"" + node +
-                "\" --multi-thread --enable-kcp-proxy --use-smoltcp --enable-quic-proxy";
+                "\" --multi-thread --enable-kcp-proxy --use-smoltcp --enable-quic-proxy" + (isCreate?" --need-p2p":"");
             startInfo.RedirectStandardError = true;
             startInfo.UseShellExecute = false;
             startInfo.CreateNoWindow = true; // 不显示新的命令行窗口

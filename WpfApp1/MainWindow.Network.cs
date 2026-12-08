@@ -116,7 +116,7 @@ namespace OPL_WpfApp
 
         private void crearEtNet(object sender, RoutedEventArgs e)
         {
-            StartEasyTier(UID.Text);
+            StartEasyTier(UID.Text,true);
         }
 
         private void joinEtNet(object sender, RoutedEventArgs e)
@@ -129,7 +129,7 @@ namespace OPL_WpfApp
             StartEasyTier(etNetText.Text);
         }
 
-        private void StartEasyTier(string networkName)
+        private void StartEasyTier(string networkName,bool isCreate = false)
         {
             if (!TryNormalizeEasyTierPeers(string.Join(",", EasyTierPeersList.Items.Cast<string>()), out string peers))
             {
@@ -138,7 +138,7 @@ namespace OPL_WpfApp
             }
             ets?.setlinkname(networkName);
             newetuid.Text = networkName;
-            ets?.Open(peers);
+            ets?.Open(peers,isCreate);
         }
 
         private void AddEasyTierPeer_Click(object sender, RoutedEventArgs e)
