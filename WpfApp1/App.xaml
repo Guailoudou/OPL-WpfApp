@@ -362,7 +362,7 @@
                 </Setter>
             </Style>
 
-            <!-- Borderless Card ListBox Style (zero hidden padding for pixel-exact alignment) -->
+            <!-- Borderless Card ListBox Style (pixel-level smooth scrolling, zero hidden padding) -->
             <Style x:Key="CleanCardListBoxStyle" TargetType="ListBox">
                 <Setter Property="Background" Value="Transparent"/>
                 <Setter Property="BorderThickness" Value="0"/>
@@ -371,18 +371,20 @@
                 <Setter Property="VerticalContentAlignment" Value="Top"/>
                 <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
                 <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
-                <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
-                <Setter Property="VirtualizingStackPanel.IsVirtualizing" Value="True"/>
+                <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
+                <Setter Property="VirtualizingStackPanel.ScrollUnit" Value="Pixel"/>
                 <Setter Property="ItemContainerStyle" Value="{StaticResource CardListBoxItemStyle}"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ListBox">
-                            <ScrollViewer Focusable="False"
-                                          Padding="{TemplateBinding Padding}"
-                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
-                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                            <ui:ScrollViewerEx Focusable="False"
+                                               CanContentScroll="False"
+                                               ForceUseSmoothScroll="True"
+                                               Padding="{TemplateBinding Padding}"
+                                               HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                               VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
                                 <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-                            </ScrollViewer>
+                            </ui:ScrollViewerEx>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
