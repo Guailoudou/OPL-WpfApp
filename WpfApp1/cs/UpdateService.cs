@@ -47,6 +47,7 @@ namespace userdata
                 {
                     Logger.Log("[提示] 开始后台下载主程序更新包");
                     new Updata(PackageUrl(update.UpUrl), "nvb.zip",
+                        expectedHash: update.UpHash,
                         updaterUrl: PackageUrl("https://file.gldhn.top/file/updata.exe"));
                 }
                 else

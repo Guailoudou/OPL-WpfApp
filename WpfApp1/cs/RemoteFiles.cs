@@ -123,6 +123,10 @@ namespace userdata
         public static string ToMirror(string url) => url != null && url.StartsWith(Origin, StringComparison.Ordinal)
             ? Mirror + url.Substring(Origin.Length)
             : url;
+
+        public static string ToOrigin(string url) => url != null && url.StartsWith(Mirror, StringComparison.Ordinal)
+            ? Origin + url.Substring(Mirror.Length)
+            : url;
     }
 
     internal sealed class RemoteFile<T> where T : class
