@@ -1,22 +1,52 @@
-﻿<Window  x:Class="OPL_WpfApp.minui.Mult"
-      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+﻿<Window x:Class="OPL_WpfApp.minui.Mult"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-      xmlns:local="clr-namespace:OPL_WpfApp.minui"
-      mc:Ignorable="d"
-      xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern" 
-      ui:ThemeManager.IsThemeAware="True" 
-      ui:WindowHelper.SystemBackdropType="Mica"
-      ui:WindowHelper.UseModernWindowStyle="True"
-      Height="260" Width="420" MinHeight="240" MinWidth="380" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14"
-      Title="自动生成联机码（仅MC）">
+        xmlns:local="clr-namespace:OPL_WpfApp.minui"
+        mc:Ignorable="d"
+        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+        ui:ThemeManager.IsThemeAware="True"
+        ui:WindowHelper.SystemBackdropType="Mica"
+        ui:WindowHelper.UseModernWindowStyle="True"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13.5"
+        TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True"
+        Height="290" Width="430" MinHeight="280" MinWidth="390"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        Title="自动生成联机码（仅 MC）">
+    <Grid Margin="22,18,22,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
 
-    <Grid Margin="24,18,24,20">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock Text="生成 Minecraft 联机码" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,16"/>
-        <TextBlock Grid.Row="1" Text="游戏端口" Margin="0,0,0,6"/>
-        <TextBox Grid.Row="2" Text="" Name="port_text" Height="36"/>
-        <Button Grid.Row="4" Content="生成联机码" Height="38" Click="Button_Click"/>
+        <StackPanel Margin="0,0,0,16">
+            <TextBlock Text="生成 Minecraft 联机码" Style="{StaticResource PageTitleStyle}" FontSize="20"/>
+            <TextBlock Text="开启局域网联机后会自动监听端口，也可手动输入" Style="{StaticResource PageSubtitleStyle}"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource SurfaceCardStyle}" Padding="18,16" VerticalAlignment="Top">
+            <StackPanel>
+                <TextBlock Text="游戏端口" Style="{StaticResource FieldLabelStyle}"/>
+                <TextBox Name="port_text" Text="" MinHeight="36"
+                         FontFamily="Cascadia Mono, Consolas"
+                         ui:ControlHelper.PlaceholderText="等待自动检测或输入端口（如 25565）"
+                         VerticalContentAlignment="Center"/>
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="1" Content="取消" MinWidth="82" Height="36" IsCancel="True"/>
+            <Button Grid.Column="3" Content="生成并复制" MinWidth="112" Height="36" Click="Button_Click" IsDefault="True"
+                    Style="{StaticResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"/>
+        </Grid>
     </Grid>
 </Window>

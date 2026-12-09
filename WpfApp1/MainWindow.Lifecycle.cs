@@ -84,16 +84,9 @@ namespace OPL_WpfApp
 
         protected override void OnClosed(EventArgs e)
         {
-            if (process != null && !process.HasExited)
-            {
-                process.CancelOutputRead();
-                process.CancelErrorRead();
-                process.Kill();
-            }
-            Stop();
-            if (udps != null) foreach (UdpClientKeepAlive app in udps) app.StopSendingKeepAlive();
-            if (tcps != null) foreach (TcpClientWithKeepAlive app in tcps) app.StopSendingKeepAlive();
-            if(tunbutton.Content.ToString() != "创建/开启网络" || tunjoinbutton.Content.ToString() != "连接网络")
+            ClearGlobalError();
+            StopOpenP2pProcess(intentional: true);
+            if (tunbutton.Content.ToString() != "创建/开启网络" || tunjoinbutton.Content.ToString() != "连接网络")
             {
                 tunnel.OpenTunnel(tunjoinbutton, 1, 1);
             }

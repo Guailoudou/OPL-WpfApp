@@ -285,6 +285,7 @@
     </Compile>
     <Compile Include="cs\AddMpPreference.cs" />
     <Compile Include="cs\Heart.cs" />
+    <Compile Include="cs\OpenP2pLogParser.cs" />
     <Compile Include="cs\Multicast.cs" />
     <Compile Include="cs\AutoStartWith.cs" />
     <Compile Include="cs\set.cs" />

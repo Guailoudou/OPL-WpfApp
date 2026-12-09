@@ -87,11 +87,28 @@ namespace OPL_WpfApp
             DerLog();
         }
 
-        private void Openwiki(object sender, RoutedEventArgs e)
+        private void CopyLog_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(richOutput.Text))
+            {
+                MessageBox.Show("当前没有可复制的日志内容", "提示");
+                return;
+            }
+            if (Copy_text(richOutput.Text))
+                MessageBox.Show("运行日志已复制到剪贴板", "提示");
+        }
+
+        private void AutoScrollLogCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            if (AutoScrollLogCheck != null)
+                Logger.SetAutoScroll(AutoScrollLogCheck.IsChecked == true);
+        }
+
+        private void OpenQQGroup(object sender, RoutedEventArgs e)
         {
             try
             {
-                Process.Start("https://blog.gldhn.top/2024/04/19/opl_ui/");
+                Process.Start("https://qm.qq.com/q/3RkVoRjBx0");
             }
             catch { }
         }

@@ -6,9 +6,21 @@
              AllowDrop="True" DragEnter="TunnelListItem_DragEnter"
              DragLeave="TunnelListItem_DragLeave" Drop="TunnelListItem_Drop"
              FontSize="13" KeyboardNavigation.TabNavigation="Local">
-    <Border x:Name="CardBorder" Margin="0,0,0,8" Padding="14,12" CornerRadius="8"
+    <Border x:Name="CardBorder" Margin="0,0,0,10" Padding="14,11" CornerRadius="8"
             RenderTransformOrigin="0.5,0.5"
-            Background="#12FFFFFF" BorderBrush="#327F7F7F" BorderThickness="1">
+            BorderThickness="1" SnapsToDevicePixels="True">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Background" Value="{DynamicResource {x:Static ui:ThemeKeys.CardBackgroundFillColorDefaultBrushKey}}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"/>
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource {x:Static ui:ThemeKeys.ControlFillColorSecondaryBrushKey}}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource {x:Static ui:ThemeKeys.ControlStrokeColorSecondaryBrushKey}}"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
         <Border.RenderTransform>
             <TransformGroup>
                 <ScaleTransform x:Name="CardScale"/>
@@ -16,52 +28,141 @@
             </TransformGroup>
         </Border.RenderTransform>
         <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="2*" MinWidth="150"/>
-                <ColumnDefinition Width="*" MinWidth="90"/>
-                <ColumnDefinition Width="1.5*" MinWidth="150"/>
-                <ColumnDefinition Width="Auto" MinWidth="96"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <TextBlock x:Name="NameText" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-            <TextBlock Grid.Row="1" x:Name="UidText" Margin="0,6,12,0" FontFamily="Consolas"
-                       Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" TextTrimming="CharacterEllipsis"/>
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="1.45*" MinWidth="148"/>
+                    <ColumnDefinition Width="1.1*" MinWidth="108"/>
+                    <ColumnDefinition Width="1.55*" MinWidth="164"/>
+                    <ColumnDefinition Width="Auto" MinWidth="90"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-            <TextBlock Grid.Column="1" x:Name="ProtocolText" FontWeight="SemiBold"/>
-            <TextBlock Grid.Column="1" Grid.Row="1" x:Name="PortText" Margin="0,6,12,0"
-                       Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
+            <!-- Subtle Drag Handle on Left -->
+            <Border x:Name="DragHandle" Grid.Column="0" Width="22" Height="36" Margin="-4,0,8,0"
+                    CornerRadius="4" Background="Transparent" Cursor="SizeAll"
+                    VerticalAlignment="Center"
+                    ToolTip="拖动到其他隧道以调整顺序" AutomationProperties.Name="拖动排序"
+                    PreviewMouseLeftButtonDown="DragHandle_MouseLeftButtonDown"
+                    PreviewMouseMove="DragHandle_MouseMove">
+                <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.ReOrderDotsVertical_20_Regular}"
+                             FontSize="16"
+                             Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorTertiaryBrushKey}}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
 
-            <TextBlock Grid.Column="2" Text="本地连接地址" FontSize="12"
-                       Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
-            <TextBox Grid.Column="2" Grid.Row="1" x:Name="AddressText" Margin="0,4,8,0"
-                     IsReadOnly="True" FontFamily="Consolas" Cursor="Hand"
-                     PreviewMouseLeftButtonUp="Copy_Click" ToolTip="单击复制此 IP 和端口"/>
-
-            <StackPanel Grid.Column="3" Grid.RowSpan="2" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal">
-                    <Ellipse x:Name="StatusDot" Width="10" Height="10" Margin="0,0,6,0" Stroke="#667F7F7F"/>
-                    <TextBlock x:Name="StatusText" VerticalAlignment="Center"/>
-                </StackPanel>
-                <CheckBox x:Name="EnabledCheckBox" Content="启用" Margin="0,8,0,0"
-                          Checked="EnabledCheckBox_Changed" Unchecked="EnabledCheckBox_Changed"/>
+            <!-- Tunnel Name + Peer UID -->
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                <TextBlock x:Name="NameText" FontSize="14.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                           TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="UidText" Margin="0,4,0,0" FontSize="12"
+                           FontFamily="Cascadia Mono, Consolas"
+                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"
+                           TextTrimming="CharacterEllipsis"/>
             </StackPanel>
 
-            <StackPanel Grid.Column="4" Grid.RowSpan="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                <Button x:Name="EditButton" Content="编辑" Click="Edit_Click" Margin="0,0,6,0"/>
-                <Button x:Name="DeleteButton" Content="删除" Click="Delete_Click" Margin="0,0,6,0" ToolTip="删除后无法恢复"/>
-                <Border x:Name="DragHandle" Width="36" Height="36" Background="Transparent" Cursor="SizeAll"
-                        ToolTip="拖动到其他隧道以调整顺序" AutomationProperties.Name="拖动排序"
-                        PreviewMouseLeftButtonDown="DragHandle_MouseLeftButtonDown"
-                        PreviewMouseMove="DragHandle_MouseMove">
-                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.ReOrderDotsVertical_20_Regular}"
-                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <!-- Protocol Pill + Port Mapping -->
+            <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                <Border x:Name="ProtocolBadge" HorizontalAlignment="Left" CornerRadius="5" Padding="7,2"
+                        Background="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}">
+                    <TextBlock x:Name="ProtocolText" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
+                </Border>
+                <TextBlock x:Name="PortText" Margin="0,5,0,0" FontSize="12.5"
+                           FontFamily="Cascadia Mono, Consolas"
+                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"
+                           TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+
+            <!-- Click-to-Copy Local Address Pill -->
+            <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,14,0">
+                <TextBlock Text="本地连接地址" FontSize="11.5"
+                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorTertiaryBrushKey}}"
+                           Margin="2,0,0,4"/>
+                <Border x:Name="AddressPill" CornerRadius="6" Padding="10,5" BorderThickness="1" Cursor="Hand"
+                        PreviewMouseLeftButtonUp="Copy_Click" ToolTip="单击复制此 IP 和端口">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="{DynamicResource {x:Static ui:ThemeKeys.ControlAltFillColorSecondaryBrushKey}}"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource {x:Static ui:ThemeKeys.ControlStrokeColorDefaultBrushKey}}"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="AddressText" FontSize="12.5" FontFamily="Cascadia Mono, Consolas"
+                                   FontWeight="Medium" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <ui:FontIcon Grid.Column="1" Icon="{x:Static ui:FluentSystemIcons.Copy_16_Regular}"
+                                     FontSize="13" Margin="8,0,0,0" VerticalAlignment="Center"
+                                     Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                    </Grid>
                 </Border>
             </StackPanel>
+
+            <!-- Status Pill -->
+            <Border x:Name="StatusBadge" Grid.Column="4" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    CornerRadius="11" Padding="9,4" Margin="0,0,12,0"
+                    Background="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="StatusText" FontSize="12" FontWeight="Medium" VerticalAlignment="Center"
+                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Toggle + Edit + Delete Actions -->
+            <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox x:Name="EnabledCheckBox" Style="{StaticResource SwitchCheckBoxStyle}"
+                          Margin="0,0,10,0" ToolTip="启用或禁用此隧道" AutomationProperties.Name="启用隧道"
+                          Checked="EnabledCheckBox_Changed" Unchecked="EnabledCheckBox_Changed"/>
+                <Button x:Name="EditButton" Style="{StaticResource SubtleIconButtonStyle}"
+                        Width="32" Height="32" Margin="0,0,4,0" Click="Edit_Click"
+                        ToolTip="编辑隧道" AutomationProperties.Name="编辑隧道">
+                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Edit_20_Regular}" FontSize="15"/>
+                </Button>
+                <Button x:Name="DeleteButton" Style="{StaticResource DangerIconButtonStyle}"
+                        Width="32" Height="32" Click="Delete_Click"
+                        ToolTip="删除隧道（删除后无法恢复）" AutomationProperties.Name="删除隧道">
+                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Delete_20_Regular}" FontSize="15"/>
+                </Button>
+            </StackPanel>
+            </Grid>
+
+            <!-- Inline Tunnel Error Banner (auto-hides after 10s) -->
+            <Border x:Name="ErrorBanner" Grid.Row="1" Visibility="Collapsed"
+                    Margin="26,10,0,0" Padding="10,6" CornerRadius="6"
+                    Background="{DynamicResource {x:Static ui:ThemeKeys.SystemFillColorCriticalBackgroundBrushKey}}"
+                    BorderBrush="#44EF4444" BorderThickness="1"
+                    SnapsToDevicePixels="True">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.ErrorCircle_16_Regular}"
+                                 FontSize="14" Margin="0,0,7,0" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource {x:Static ui:ThemeKeys.SystemFillColorCriticalBrushKey}}"/>
+                    <TextBlock x:Name="ErrorText" Grid.Column="1" FontSize="12"
+                               TextWrapping="Wrap" VerticalAlignment="Center"
+                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.SystemFillColorCriticalBrushKey}}"/>
+                </Grid>
+            </Border>
         </Grid>
     </Border>
 </UserControl>

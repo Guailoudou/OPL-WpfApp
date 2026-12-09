@@ -77,6 +77,12 @@ namespace userdata
     {
         public string Color { get; set; } // 颜色
         public string Theme { get; set; } // 主题("Light" 或 "Dark")
+        public string BackgroundImagePath { get; set; } = ""; // 自定义背景图片路径
+        public double BackgroundOpacity { get; set; } = 0.6; // 背景图片不透明度 (0.1 ~ 1.0)
+        public double BackgroundTabOpacity { get; set; } = 0.45; // Tab 导航栏不透明度 (0.0 ~ 1.0)
+        public double BackgroundContentOpacity { get; set; } = 0.65; // 右侧信息区不透明度 (0.0 ~ 1.0)
+        public double BackgroundBlur { get; set; } = 0; // 背景模糊半径 (0 ~ 24)
+        public string BackgroundStretch { get; set; } = "UniformToFill"; // 背景填充模式
         public string csproduct { get; set; } //BIOSUID
         public bool Auto_upop { get; set; } = true; // 自动更新openp2p
         public bool Auto_upet { get; set; } = true; // 自动更新EasyTier

@@ -16,9 +16,193 @@ namespace OPL_WpfApp
     /// </summary>
     public partial class MainWindow_opl : Window
     {
-        private Dictionary<string, int> state = new Dictionary<string, int>();
-        private Dictionary<string, int> statelist = new Dictionary<string, int>();
+        private static readonly Brush StatusIdleBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+        private static readonly Brush StatusConnectingBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+        private static readonly Brush StatusConnectedBrush = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+
+        private Dictionary<string, int> state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<int, string> iplink = new Dictionary<int, string>();
+
+        private (Brush brush, string text) ResolveTunnelStatus(string stateKey, bool enabled)
+        {
+            if (on && enabled)
+            {
+                int appState;
+                state.TryGetValue(stateKey, out appState);
+                if (appState == 2) return (StatusConnectedBrush, "已连接");
+                if (appState == 1) return (StatusConnectingBrush, "连接中");
+            }
+            return (StatusIdleBrush, "未启动");
+        }
+
+        /// <summary>
+        /// 局部更新指定隧道的状态胶囊，避免每次日志状态变化都整表重读配置与重建控件。
+        /// </summary>
+        public void UpdateTunnelStatus(string stateKey)
+        {
+            if (string.IsNullOrEmpty(stateKey) || sdlist == null)
+                return;
+
+            bool matched = false;
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item &&
+                    string.Equals(item.StateKey, stateKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    var resolved = ResolveTunnelStatus(stateKey, item.IsTunnelEnabled);
+                    item.UpdateStatus(resolved.brush, resolved.text);
+                    if (tunnel != null && tunnel.getruning() && tunellipse != null)
+                        tunellipse.Fill = resolved.brush;
+                    matched = true;
+                }
+            }
+
+            if (!matched && tunnel != null && tunnel.getruning() && tunellipse != null)
+            {
+                var resolved = ResolveTunnelStatus(stateKey, true);
+                tunellipse.Fill = resolved.brush;
+            }
+        }
+
+        /// <summary>
+        /// 仅刷新现有隧道卡片的状态，不重读磁盘配置文件。
+        /// </summary>
+        public void RefreshTunnelStatuses()
+        {
+            if (sdlist == null)
+                return;
+
+            if (tunellipse != null)
+                tunellipse.Fill = StatusIdleBrush;
+
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item)
+                {
+                    var resolved = ResolveTunnelStatus(item.StateKey, item.IsTunnelEnabled);
+                    item.UpdateStatus(resolved.brush, resolved.text);
+                    if (on && item.IsTunnelEnabled && tunnel != null && tunnel.getruning() && tunellipse != null)
+                        tunellipse.Fill = resolved.brush;
+                }
+            }
+        }
+
+        public bool ShowTunnelErrorByKey(string stateKey, string message, int durationSeconds = 10)
+        {
+            if (string.IsNullOrEmpty(stateKey) || sdlist == null)
+                return false;
+
+            bool matched = false;
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item &&
+                    string.Equals(item.StateKey, stateKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    item.ShowError(message, durationSeconds);
+                    matched = true;
+                }
+            }
+            return matched;
+        }
+
+        public void ClearTunnelErrorByKey(string stateKey)
+        {
+            if (string.IsNullOrEmpty(stateKey) || sdlist == null)
+                return;
+
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item &&
+                    string.Equals(item.StateKey, stateKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    item.ClearError();
+                }
+            }
+        }
+
+        public bool ShowTunnelErrorByPeer(string peerUid, string message, int durationSeconds = 10)
+        {
+            if (string.IsNullOrWhiteSpace(peerUid) || sdlist == null)
+                return false;
+
+            bool matched = false;
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item &&
+                    item.IsTunnelEnabled &&
+                    string.Equals(item.PeerUid, peerUid.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    item.ShowError(message, durationSeconds);
+                    matched = true;
+                }
+            }
+
+            if (!matched)
+            {
+                foreach (object raw in sdlist.Items)
+                {
+                    if (raw is TunnelListItem item &&
+                        string.Equals(item.PeerUid, peerUid.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        item.ShowError(message, durationSeconds);
+                        matched = true;
+                    }
+                }
+            }
+
+            return matched;
+        }
+
+        public void ClearTunnelErrorByPeer(string peerUid)
+        {
+            if (string.IsNullOrWhiteSpace(peerUid) || sdlist == null)
+                return;
+
+            string trimmed = peerUid.Trim();
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item &&
+                    string.Equals(item.PeerUid, trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    item.ClearError();
+                }
+            }
+        }
+
+        public void ClearAllPersistentTunnelErrors()
+        {
+            if (sdlist == null)
+                return;
+
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item)
+                    item.ClearPersistentError();
+            }
+        }
+
+        public bool ShowSingleEnabledTunnelError(string message, int durationSeconds = 10)
+        {
+            if (sdlist == null)
+                return false;
+
+            TunnelListItem singleEnabled = null;
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item && item.IsTunnelEnabled)
+                {
+                    if (singleEnabled != null)
+                        return false;
+                    singleEnabled = item;
+                }
+            }
+
+            if (singleEnabled == null)
+                return false;
+
+            singleEnabled.ShowError(message, durationSeconds);
+            return true;
+        }
 
         public void Relist() // 刷新列表
         {
@@ -46,6 +230,9 @@ namespace OPL_WpfApp
             listBox.Items.Clear();
             iplink.Clear();
             int index = 0;
+            if (tunellipse != null)
+                tunellipse.Fill = StatusIdleBrush;
+
             if (sjson.config.Apps != null)
             {
                 foreach (userdata.App app in sjson.config.Apps)
@@ -56,34 +243,23 @@ namespace OPL_WpfApp
                         continue;
                     }
 
-                    if(app.Enabled == 1 ? true : false)
-                        if(app.Protocol=="tcp") tcpnum++;
+                    bool isEnabled = app.Enabled == 1;
+                    if (isEnabled && string.Equals(app.Protocol, "tcp", StringComparison.OrdinalIgnoreCase))
+                        tcpnum++;
+
+                    string stateKey = (app.Protocol ?? "tcp").ToLowerInvariant() + ":" + app.SrcPort;
+                    if (!on && (!state.ContainsKey(stateKey) || state[stateKey] == 0))
+                        state[stateKey] = app.Enabled;
 
                     string iplink_str = "127.0.0.1:" + app.SrcPort;
-                    iplink[index]= iplink_str;
-                    var clo = Brushes.Gray;
-                    string statusText = "未启动";
-                    if (tunellipse != null)
-                        tunellipse.Fill = clo;
-                    if (on&&app.Enabled==1)
-                    {
-                        string stateKey = app.Protocol + ":" + app.SrcPort;
-                        int appState = 0;
-                        state.TryGetValue(stateKey, out appState);
-                        if (appState == 1) { clo = Brushes.Orange; statusText = "连接中"; }
-                        if (appState == 2) { clo = Brushes.Green; statusText = "已连接"; }
-                        if (tunnel != null && tunnel.getruning() && tunellipse != null)
-                            tunellipse.Fill = clo;
-                    }
-                    if(!on && !state.ContainsKey(app.Protocol + ":" + app.SrcPort))
-                        state[app.Protocol + ":" + app.SrcPort] = app.Enabled;
-                    if (!on && state.ContainsKey(app.Protocol + ":" + app.SrcPort))
-                        if(state[app.Protocol + ":" + app.SrcPort]==0)
-                            state[app.Protocol + ":" + app.SrcPort] = app.Enabled;
+                    iplink[index] = iplink_str;
+                    var resolved = ResolveTunnelStatus(stateKey, isEnabled);
+                    if (on && isEnabled && tunnel != null && tunnel.getruning() && tunellipse != null)
+                        tunellipse.Fill = resolved.brush;
 
                     var item = new TunnelListItem();
                     item.Bind(index, app.AppName, app.PeerNode, app.Protocol, app.DstPort, app.SrcPort,
-                        iplink_str, app.Enabled == 1, clo, statusText);
+                        iplink_str, isEnabled, resolved.brush, resolved.text);
                     item.SetEditingEnabled(!on);
                     item.EnabledChanged += TunnelItem_EnabledChanged;
                     item.CopyRequested += CopyipLink;

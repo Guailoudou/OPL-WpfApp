@@ -3,12 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Media;
-using iNKORE.UI.WPF.Modern.Controls;
+using System.Windows.Threading;
 using OPL_WpfApp.Utils;
 using userdata;
 using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
@@ -16,55 +14,74 @@ using MessageBox = iNKORE.UI.WPF.Modern.Controls.MessageBox;
 namespace OPL_WpfApp
 {
     /// <summary>
-    /// OpenP2P 进程管理
+    /// OpenP2P 进程与日志事件管理
     /// </summary>
     public partial class MainWindow_opl : Window
     {
+        private const int MaxAutoRestartAttempts = 3;
+        private const int DefaultErrorDisplaySeconds = 10;
+
         public static List<UdpClientKeepAlive> udps = new List<UdpClientKeepAlive>();
-        public static List<TcpClientWithKeepAlive> tcps = new List<TcpClientWithKeepAlive>();
+
+        private readonly Dictionary<string, TcpClientWithKeepAlive> _tcpKeepAlives =
+            new Dictionary<string, TcpClientWithKeepAlive>(StringComparer.OrdinalIgnoreCase);
+
         private Process process;
         private Task legacyCoreDownload;
-        DateTime OpenDate;
-        bool fsterto = false;
-        int fsterton = 0;
+        private CancellationTokenSource _restartCts;
+        private DispatcherTimer _globalErrorTimer;
+        private bool _isGlobalErrorPersistent;
+        private string _globalErrorPeerId;
+        private DateTime OpenDate;
+        private long _processGeneration;
+        private volatile bool _stoppingProcess;
+        private bool fsterto;
+        private int fsterton;
+        private int _autoRestartAttempts;
 
         private void Button_Click_open(object sender, RoutedEventArgs e) => Strapp();
 
-        private void Strapp(bool isSys=false)
+        private void Strapp(bool isSys = false)
         {
             if (eton)
             {
                 MessageBox.Show("组网运行情况下无法运行该模块，请先关闭正在运行的程序", "提示");
                 return;
             }
-            if(!isSys)
-            if (!on&&OpenDate.AddSeconds(1)>DateTime.Now&&OpenDate!=null)
+
+            if (!isSys)
             {
-                MessageBox.Show("操作太频繁，请稍后再试 (请至少间隔 1s，防止出现 BUG)", "警告");
-                return;
+                CancelPendingRestart();
+                if (!on && OpenDate != default(DateTime) && OpenDate.AddSeconds(1) > DateTime.Now)
+                {
+                    MessageBox.Show("操作太频繁，请稍后再试 (请至少间隔 1s，防止出现 BUG)", "警告");
+                    return;
+                }
             }
+
             OpenDate = DateTime.Now;
+
             try
             {
-                if (process != null)
+                if (process != null && !process.HasExited)
                 {
-                    if (!process.HasExited)
-                    {
-                        process.CancelOutputRead();
-                        process.CancelErrorRead();
-                        process.Kill();
-                        Stop();
-                        if (tcps != null) foreach (TcpClientWithKeepAlive app in tcps) app.StopSendingKeepAlive();
-                        return;
-                    }
+                    StopOpenP2pProcess(intentional: true);
+                    return;
                 }
-            }catch (Exception ex)
+            }
+            catch (Exception ex)
             {
                 Logger.Log("[警告] 错误信息：" + ex.Message);
                 Logger.Log("[警告] 详细错误信息：" + ex.StackTrace);
                 MessageBox.Show("启动报错，请查看是否启动成功，如果失败请尝试点击设置->自动添加安全中心白名单 然后重启软件\n" + ex.StackTrace, "错误");
             }
-            
+
+            if (!isSys)
+            {
+                _autoRestartAttempts = 0;
+                fsterton = 0;
+            }
+
             var node = ServersCombo.SelectedItem as OpenP2pNode;
             sjson.getjson();
             string executable = GetOpenP2pExecutable(node);
@@ -87,11 +104,12 @@ namespace OPL_WpfApp
 
             lastStartedNodeId = node?.Id;
             openbutton.Content = "关闭";
-            Logger.Log("-----------------------程序已开始运行请耐心等待隧道连接----------------------------","提示");
-            fstert.Fill = Brushes.Orange;
+            Logger.Log("-----------------------程序已开始运行请耐心等待隧道连接----------------------------", "提示");
+            fstert.Fill = StatusConnectingBrush;
             ServiceStatusText.Text = "正在连接";
-            on = true;
             fsterto = false;
+            ClearGlobalError();
+            on = true;
             Relist();
         }
 
@@ -129,264 +147,479 @@ namespace OPL_WpfApp
 
         private bool Open(string executable)
         {
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.FileName = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", executable);
-            startInfo.RedirectStandardOutput = true;
-            startInfo.StandardOutputEncoding = Encoding.UTF8;
-            startInfo.StandardErrorEncoding = Encoding.UTF8;
-            startInfo.RedirectStandardError = true;
-            startInfo.UseShellExecute = false;
-            startInfo.CreateNoWindow = true;
+            long generation = Interlocked.Increment(ref _processGeneration);
+            _stoppingProcess = false;
 
-            process = new Process();
-            process.StartInfo = startInfo;
-            
-            process.OutputDataReceived += new DataReceivedEventHandler((sender, e) =>
+            var startInfo = new ProcessStartInfo
             {
-                if (!string.IsNullOrEmpty(e.Data))
-                {
-                    Dispatcher.Invoke(() =>
-                    {
-                        richOutput.Text = e.Data + Environment.NewLine + richOutput.Text;
-                        Checkopen(e.Data);
-                    });
-                }
-            });
-            
-            bool tl = true;
-            process.ErrorDataReceived += new DataReceivedEventHandler((sender, e) =>
+                FileName = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", executable),
+                RedirectStandardOutput = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            var newProcess = new Process
             {
-                if (!string.IsNullOrEmpty(e.Data))
+                StartInfo = startInfo,
+                EnableRaisingEvents = true
+            };
+
+            newProcess.OutputDataReceived += (sender, e) =>
+            {
+                if (string.IsNullOrEmpty(e.Data))
+                    return;
+                if (generation != Interlocked.Read(ref _processGeneration))
+                    return;
+
+                Logger.AppendUiLine(e.Data);
+
+                IReadOnlyList<OpenP2pLogEvent> events = OpenP2pLogParser.ParseLine(e.Data);
+                if (events.Count == 0)
+                    return;
+
+                Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
                 {
-                    Dispatcher.Invoke(() =>
-                    {
-                        Logger.Log("【错误】: " + e.Data + Environment.NewLine);
-                        if (tl)
-                        {
-                            if (process != null && !process.HasExited)
-                            {
-                                process.CancelOutputRead();
-                                process.CancelErrorRead();
-                                process.Kill();
-                                if (tcps != null) foreach (TcpClientWithKeepAlive app in tcps) app.StopSendingKeepAlive();
-                            }
-                            Stop();
-                            Logger.Log("主程序 openp2p 崩掉了！请查看软件状态，尝试重新启动，或联系作者","错误");
-                            tl = false;
-                            _ = DelayAndExecute();
-                        }
-                    });
-                }
-            });
+                    if (generation != Interlocked.Read(ref _processGeneration))
+                        return;
+                    HandleOpenP2pEvents(events);
+                }));
+            };
+
+            newProcess.ErrorDataReceived += (sender, e) =>
+            {
+                if (string.IsNullOrEmpty(e.Data))
+                    return;
+                if (generation != Interlocked.Read(ref _processGeneration))
+                    return;
+
+                Logger.Log("【错误】: " + e.Data);
+                string errText = e.Data.Trim();
+                Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+                {
+                    if (generation != Interlocked.Read(ref _processGeneration))
+                        return;
+                    ShowGlobalError("核心错误：" + errText);
+                }));
+            };
+
+            newProcess.Exited += (sender, e) =>
+            {
+                if (generation != Interlocked.Read(ref _processGeneration) || _stoppingProcess)
+                    return;
+
+                int exitCode = -1;
+                try { exitCode = newProcess.ExitCode; } catch { }
+
+                Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+                {
+                    if (generation != Interlocked.Read(ref _processGeneration) || _stoppingProcess)
+                        return;
+                    HandleUnexpectedProcessExit(exitCode);
+                }));
+            };
+
+            process = newProcess;
 
             try
             {
-                process.Start();
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
+                newProcess.Start();
+                newProcess.BeginOutputReadLine();
+                newProcess.BeginErrorReadLine();
                 return true;
             }
             catch (Exception ex)
             {
                 Logger.Log("[错误] 启动失败，看来被安全中心拦截" + ex.ToString());
-                MessageBox.Show("启动失败，可能被安全中心拦截了，请尝试添加排除后重新启动\r可以点击本软件设置页面右上角自动添加排除按钮后重试\r内网穿透程序常被黑客用来用来入侵企业内网，故非常容易报毒，请信任程序的安全性\r\r请进行如下操作：Windows 安全中心->病毒和威胁防护->\u201c病毒和威胁防护\u201d设置->管理设置->排除项->添加或删除排除项->添加排除项->文件夹  添加以下路径\r"+ System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin") + "\r"+AppDomain.CurrentDomain.BaseDirectory + "\n\n如果还是不行请进行如下尝试\r\nWindows 安全中心->应用和浏览器控制->智能应用控制设置->关闭", "警告");
-                try { if (!process.HasExited) process.Kill(); }
+                MessageBox.Show("启动失败，可能被安全中心拦截了，请尝试添加排除后重新启动\r可以点击本软件设置页面右上角自动添加排除按钮后重试\r内网穿透程序常被黑客用来用来入侵企业内网，故非常容易报毒，请信任程序的安全性\r\r请进行如下操作：Windows 安全中心->病毒和威胁防护->\u201c病毒和威胁防护\u201d设置->管理设置->排除项->添加或删除排除项->添加排除项->文件夹  添加以下路径\r" + Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin") + "\r" + AppDomain.CurrentDomain.BaseDirectory + "\n\n如果还是不行请进行如下尝试\r\nWindows 安全中心->应用和浏览器控制->智能应用控制设置->关闭", "警告");
+                try { if (!newProcess.HasExited) newProcess.Kill(); }
                 catch (InvalidOperationException) { }
-                Stop();
+                StopOpenP2pProcess(intentional: true);
                 return false;
             }
         }
 
+        private void StopOpenP2pProcess(bool intentional)
+        {
+            if (intentional)
+                CancelPendingRestart();
+
+            _stoppingProcess = true;
+            Interlocked.Increment(ref _processGeneration);
+
+            Process current = process;
+            process = null;
+            if (current != null)
+            {
+                try
+                {
+                    if (!current.HasExited)
+                    {
+                        try { current.CancelOutputRead(); } catch { }
+                        try { current.CancelErrorRead(); } catch { }
+                        current.Kill();
+                    }
+                }
+                catch { }
+                finally
+                {
+                    try { current.Dispose(); } catch { }
+                }
+            }
+
+            Stop();
+        }
+
         private void Stop()
         {
-            openbutton.Content = "启动";
-            Logger.Log("[提示]----------------------------------程序已停止运行----------------------------------");
-            process = null;
-            fstert.Fill = Brushes.Gray;
-            ServiceStatusText.Text = "服务未启动";
+            StopAllKeepAlives();
             Multicast.Stop();
+
+            bool wasRunning = on || process != null;
+            process = null;
+            fsterto = false;
+
+            openbutton.Content = "启动";
+            fstert.Fill = StatusIdleBrush;
+            ServiceStatusText.Text = "服务未启动";
             state.Clear();
             on = false;
-            Relist();
-            _ = Woplog();
+            ClearAllPersistentTunnelErrors();
+            ClearPersistentGlobalError();
+            RefreshTunnelStatuses();
+
+            if (wasRunning)
+            {
+                Logger.Log("[提示]----------------------------------程序已停止运行----------------------------------");
+                _ = Woplog();
+            }
+        }
+
+        private void HandleUnexpectedProcessExit(int exitCode)
+        {
+            StopOpenP2pProcess(intentional: false);
+            Logger.Log($"主程序 openp2p 意外退出（退出码 {exitCode}），请查看日志或网络状态", "错误");
+
+            if (_autoRestartAttempts >= MaxAutoRestartAttempts)
+            {
+                Logger.Log($"[错误] 已连续自动重启 {MaxAutoRestartAttempts} 次仍失败，已停止自动重试，请手动排查后重试");
+                ShowGlobalError($"OpenP2P 连续重启 {MaxAutoRestartAttempts} 次失败，请检查日志");
+                ShowAlertAsync(
+                    $"OpenP2P 核心异常退出（退出码 {exitCode}），已连续自动重启 {MaxAutoRestartAttempts} 次均失败，连接已停止。\r\n请查看运行日志排查原因，或尝试在设置中添加 Windows 安全中心排除项后重试。",
+                    "服务异常停止",
+                    MessageBoxImage.Error);
+                return;
+            }
+
+            int delayMs = 2000 * (1 << _autoRestartAttempts);
+            _autoRestartAttempts++;
+            Logger.Log($"将在 {delayMs / 1000}s 后自动重新启动（第 {_autoRestartAttempts}/{MaxAutoRestartAttempts} 次）...");
+            ShowGlobalError($"OpenP2P 异常退出（退出码 {exitCode}），{delayMs / 1000}s 后自动重启");
+            ScheduleRestart(delayMs);
+        }
+
+        private void ScheduleRestart(int delayMs)
+        {
+            CancelPendingRestart();
+            var cts = new CancellationTokenSource();
+            _restartCts = cts;
+            _ = RestartAfterDelayAsync(delayMs, cts.Token);
+        }
+
+        private void CancelPendingRestart()
+        {
+            CancellationTokenSource old = Interlocked.Exchange(ref _restartCts, null);
+            if (old != null)
+            {
+                try { old.Cancel(); } catch { }
+                try { old.Dispose(); } catch { }
+            }
+        }
+
+        private async Task RestartAfterDelayAsync(int delayMs, CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(delayMs, token);
+                if (token.IsCancellationRequested)
+                    return;
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (!token.IsCancellationRequested && !on && !eton)
+                        Strapp(isSys: true);
+                });
+            }
+            catch (TaskCanceledException) { }
+        }
+
+        private void StartTcpKeepAlive(string stateKey, int port)
+        {
+            StopTcpKeepAlive(stateKey);
+            _tcpKeepAlives[stateKey] = new TcpClientWithKeepAlive("127.0.0.1", port);
+        }
+
+        private void StopTcpKeepAlive(string stateKey)
+        {
+            if (string.IsNullOrEmpty(stateKey))
+                return;
+
+            if (_tcpKeepAlives.TryGetValue(stateKey, out TcpClientWithKeepAlive existing))
+            {
+                _tcpKeepAlives.Remove(stateKey);
+                existing.Dispose();
+            }
+        }
+
+        private void StopAllKeepAlives()
+        {
+            foreach (TcpClientWithKeepAlive keepAlive in _tcpKeepAlives.Values)
+            {
+                try { keepAlive.Dispose(); } catch { }
+            }
+            _tcpKeepAlives.Clear();
+
+            if (udps != null)
+            {
+                foreach (UdpClientKeepAlive udp in udps)
+                {
+                    try { udp.Dispose(); } catch { }
+                }
+                udps.Clear();
+            }
+        }
+
+        private void ShowGlobalError(string message, int durationSeconds = DefaultErrorDisplaySeconds, string peerId = null)
+        {
+            if (string.IsNullOrWhiteSpace(message) || GlobalErrorBanner == null || GlobalErrorText == null)
+                return;
+
+            GlobalErrorText.Text = message;
+            GlobalErrorBanner.ToolTip = message;
+            GlobalErrorBanner.Visibility = Visibility.Visible;
+            _isGlobalErrorPersistent = durationSeconds <= 0;
+            _globalErrorPeerId = peerId;
+
+            if (_isGlobalErrorPersistent)
+            {
+                if (_globalErrorTimer != null)
+                    _globalErrorTimer.Stop();
+                return;
+            }
+
+            if (_globalErrorTimer == null)
+            {
+                _globalErrorTimer = new DispatcherTimer();
+                _globalErrorTimer.Tick += (s, e) => ClearGlobalError();
+            }
+
+            _globalErrorTimer.Stop();
+            _globalErrorTimer.Interval = TimeSpan.FromSeconds(durationSeconds);
+            _globalErrorTimer.Start();
+        }
+
+        private void ClearGlobalError()
+        {
+            if (_globalErrorTimer != null)
+                _globalErrorTimer.Stop();
+            _isGlobalErrorPersistent = false;
+            _globalErrorPeerId = null;
+            if (GlobalErrorBanner != null)
+            {
+                GlobalErrorBanner.Visibility = Visibility.Collapsed;
+                GlobalErrorBanner.ToolTip = null;
+            }
+            if (GlobalErrorText != null)
+                GlobalErrorText.Text = string.Empty;
+        }
+
+        private void ClearPersistentGlobalError(string peerId = null)
+        {
+            if (!_isGlobalErrorPersistent)
+                return;
+
+            if (string.IsNullOrEmpty(peerId) ||
+                string.IsNullOrEmpty(_globalErrorPeerId) ||
+                string.Equals(_globalErrorPeerId, peerId, StringComparison.OrdinalIgnoreCase))
+            {
+                ClearGlobalError();
+            }
+        }
+
+        private void ShowAlertAsync(string message, string title, MessageBoxImage icon = MessageBoxImage.None)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+            {
+                if (icon == MessageBoxImage.None)
+                    MessageBox.Show(message, title);
+                else
+                    MessageBox.Show(message, title, MessageBoxButton.OK, icon);
+            }));
         }
 
         private async Task Woplog()
         {
-            string absolutePath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"bin", "log", "openp2p.log");
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(absolutePath));
-            DateTime Date = DateTime.Now;
+            string absolutePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "log", "openp2p.log");
+            Directory.CreateDirectory(Path.GetDirectoryName(absolutePath));
+            DateTime date = DateTime.Now;
             await Task.Delay(500);
-            Logger.AppendTextToFile(absolutePath, Environment.NewLine + "[" + Date.ToString("yyyy-MM-dd HH:mm:ss.fff") + "]" + "----- OPENP2P Launcher by Guailoudou -----" + Environment.NewLine);
+            Logger.AppendTextToFile(absolutePath, Environment.NewLine + "[" + date.ToString("yyyy-MM-dd HH:mm:ss.fff") + "]" + "----- OPENP2P Launcher by Guailoudou -----" + Environment.NewLine);
         }
 
         public void Checkopen(string m)
         {
-            if (m.Contains("autorunApp start"))
+            IReadOnlyList<OpenP2pLogEvent> events = OpenP2pLogParser.ParseLine(m);
+            if (events.Count > 0)
+                HandleOpenP2pEvents(events);
+        }
+
+        private void HandleOpenP2pEvents(IReadOnlyList<OpenP2pLogEvent> events)
+        {
+            foreach (OpenP2pLogEvent ev in events)
             {
-                Logger.Log("[提示] 程序启动完毕，请耐心等待隧道连接");
-                fstert.Fill = Brushes.Green;
-                ServiceStatusText.Text = "服务已连接";
-                fsterto = true;
-                fsterton = 0;
-            }
-            if (m.Contains("autorunApp end"))
-            {
-                Logger.Log("[提示] 程序离线，请检查你的网络设置或查看网络连接是否正常");
-                fstert.Fill = Brushes.Orange;
-                ServiceStatusText.Text = "连接已中断";
-                fsterto = false;
-            }
-            if (m.Contains("LISTEN ON PORT"))
-            {
-                string pattern = @"PORT\s+(\w+:\d+)";
-                Match match = Regex.Match(m, pattern);
-                if (match.Success)
+                switch (ev.Kind)
                 {
-                    string portInfo = match.Groups[1].Value;
-                    if (m.Contains("START"))
-                    {
-                        Logger.Log("[提示] 隧道本地端口为 " + portInfo + " 连接成功");
-                        state[portInfo] = 2;
-                        Relist();
-                        string[] parts = portInfo.Split(':');
-                        string type = parts[0];
-                        int port = int.Parse(parts[1]);
-                        if (type == "tcp")
+                    case OpenP2pLogEventKind.ServiceOnline:
+                        Logger.Log("[提示] 程序启动完毕，请耐心等待隧道连接");
+                        fstert.Fill = StatusConnectedBrush;
+                        ServiceStatusText.Text = "服务已连接";
+                        fsterto = true;
+                        fsterton = 0;
+                        _autoRestartAttempts = 0;
+                        ClearGlobalError();
+                        break;
+
+                    case OpenP2pLogEventKind.ServiceOffline:
+                        Logger.Log("[提示] 程序离线，请检查你的网络设置或查看网络连接是否正常");
+                        fstert.Fill = StatusConnectingBrush;
+                        ServiceStatusText.Text = "连接已中断";
+                        fsterto = false;
+                        ShowGlobalError("服务连接已中断，请检查网络设置");
+                        break;
+
+                    case OpenP2pLogEventKind.TunnelListeningStarted:
+                        Logger.Log("[提示] 隧道本地端口为 " + ev.StateKey + " 连接成功");
+                        state[ev.StateKey] = 2;
+                        ClearTunnelErrorByKey(ev.StateKey);
+                        ClearPersistentGlobalError();
+                        UpdateTunnelStatus(ev.StateKey);
+                        if (string.Equals(ev.Protocol, "tcp", StringComparison.OrdinalIgnoreCase))
                         {
-                            tcps.Add(new TcpClientWithKeepAlive("127.0.0.1", port));
+                            StartTcpKeepAlive(ev.StateKey, ev.Port);
                             if (!Multicast.IsMulticastOpen() && tcpnum == 1)
                             {
-                                Multicast.SetSrcPort(port);
+                                Multicast.SetSrcPort(ev.Port);
                                 _ = Multicast.Seed();
                             }
                         }
-                    }
-                    if (m.Contains("END"))
-                    {
-                        Logger.Log("[错误] 隧道本地端口为 " + portInfo + " 断开连接");
-                        state[portInfo] = 1;
-                        Relist();
-                    }
-                }
-            }
-            if (m.Contains("ERROR P2PNetwork login error"))
-            {
-                Logger.Log("[错误] 请检查是否连接网络，或是程序是否拥有网络访问权限！");
-                state.Clear();
-                on = false;
-                Relist();
-                Strapp();
-            }
-            if (m.Contains("Only one usage of each socket address"))
-            {
-                Match match = Regex.Match(m, @"listen\s+(tcp|udp)[\s\S]*?(?:0\.0\.0\.0|\\[::\\]|\\[\\S+\\]|localhost|\\S+):(\d+)");
-                if (!match.Success)
-                {
-                    string pattern = @"(tcp|udp)\s*:\s*(\d+)";
-                    match = Regex.Match(m, pattern);
-                }
+                        break;
 
-                if (match.Success && fsterto)
-                {
-                    string protocol = match.Groups[1].Value;
-                    string port = match.Groups[2].Value;
-                    Logger.Log($"[错误]: 本地端口{protocol}:{port} 被占用，请更换相关本地端口");
-                    MessageBox.Show($"本地端口{protocol}:{port} 被占用，请更换相关本地端口！！注意！是连接的创建隧道，开房的仅需在无隧道启用情况下启动！！", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
-                    if (on) Strapp();
-                }
-                else if (!fsterto)
-                {
-                    fsterton++;
-                    if (fsterton > 3)
-                    {
-                        MessageBox.Show($"注意，你的计算机可能中病毒了！！\r\n请再尝试一次，如果一直这样根据之前的反馈统计情况，如果你每次打开都弹出该窗口，你的计算机极有可能中病毒了，有黑客正在监视你的计算机网络数据，请立即尝试使用杀毒软件\r\n请尝试使用杀毒软件进行全盘查杀，或使用 卡巴斯基病毒清除工具、360 系统急救箱或火绒恶性木马专杀工具\r\n等工具进行查杀", "警告", MessageBoxButton.OK, MessageBoxImage.Hand);
-                        if (on) Strapp();
-                        return;
-                    }
+                    case OpenP2pLogEventKind.TunnelListeningEnded:
+                        Logger.Log("[错误] 隧道本地端口为 " + ev.StateKey + " 断开连接");
+                        state[ev.StateKey] = 1;
+                        StopTcpKeepAlive(ev.StateKey);
+                        UpdateTunnelStatus(ev.StateKey);
+                        if (!ShowTunnelErrorByKey(ev.StateKey, "隧道连接已断开，等待自动重连", DefaultErrorDisplaySeconds))
+                            ShowGlobalError($"隧道 {ev.StateKey} 已断开连接");
+                        break;
 
-                    if (on) Strapp();
-                    string protocol = match.Groups[1].Value;
-                    string port = match.Groups[2].Value;
-                    Logger.Log($"[错误]: 本地端口{protocol}:{port} 被占用，当前为监听连接端口");
-                    if (sjson.config.Network.PublicIPPort.ToString() == port)
-                    {
-                        if (sjson.config.Network.PublicIPPort < 5000) sjson.config.Network.PublicIPPort = 65000;
-                        sjson.config.Network.PublicIPPort = sjson.config.Network.PublicIPPort - 233;
-                        sjson.Save();
-                    }
-                    if (on) Strapp(true);
-                }
-            }
-            if (m.Contains("no such host"))
-            {
-                Logger.Log("[错误] 请检查 DNS 是否正确，是否连接网络，或是程序是否拥有网络访问权限！");
-            }
-            if (m.Contains("it will auto reconnect when peer node online"))
-            {
-                string pattern = @"INFO\s+(\w+)\s+offline";
-                Match match = Regex.Match(m, pattern);
-                if (match.Success)
-                {
-                    string id = match.Groups[1].Value;
-                    Logger.Log("[错误]" + id + "不在线！请查询对方 UID 是否输入错误，询问对方程序是否处于启动状态，当对方在线时会自动进行连接");
-                    MessageBox.Show(id + "不在线！请查询对方 UID 是否输入错误，询问对方程序是否处于启动状态", "警告");
-                }
-            }
-            if (m.Contains("peer offline"))
-            {
-                Logger.Log("[错误] 你连接的人不在线！请查询对方 UID 是否输入错误，询问对方程序是否处于启动状态，当对方在线时会自动进行连接");
-            }
-            if (m.Contains("NAT type"))
-            {
-                string pattern = @"NAT type:(\w+)";
-                Match match = Regex.Match(m, pattern);
-                if (match.Success)
-                {
-                    string type = match.Groups[1].Value;
-                    if (type == "2")
-                        Logger.Log("[提示] 你的 NAT 类型为对称形 Symmetric NAT，连接可能受阻，或连接时间较长");
-                }
+                    case OpenP2pLogEventKind.LoginError:
+                        Logger.Log("[错误] 请检查是否连接网络，或是程序是否拥有网络访问权限！");
+                        StopOpenP2pProcess(intentional: true);
+                        ShowGlobalError("登录节点失败，请检查网络连接或防火墙权限");
+                        ShowAlertAsync(
+                            "登录 OpenP2P 节点失败，连接已停止。\r\n请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。",
+                            "登录失败",
+                            MessageBoxImage.Error);
+                        break;
 
-                string pattern2 = @"publicIP:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})";
-                Match match2 = Regex.Match(m, pattern2);
-                if (match2.Success)
-                {
-                    string ip = match2.Groups[1].Value;
-                    Net net = new Net();
-                    _ = net.Getisp(ip);
-                }
-            }
-            if (m.Contains("login ok"))
-            {
-                string pattern = @"node=(\w+)";
-                Match match = Regex.Match(m, pattern);
-                if (match.Success)
-                {
-                    string id = match.Groups[1].Value;
-                    Logger.Log("[提示] 你的实际 UID 为" + id);
+                    case OpenP2pLogEventKind.PortConflict:
+                        HandlePortConflict(ev);
+                        break;
+
+                    case OpenP2pLogEventKind.DnsError:
+                        Logger.Log("[错误] 请检查 DNS 是否正确，是否连接网络，或是程序是否拥有网络访问权限！");
+                        ShowGlobalError("DNS 解析失败，请检查网络或 DNS 设置");
+                        break;
+
+                    case OpenP2pLogEventKind.PeerOfflineAutoReconnect:
+                        Logger.Log("[错误]" + ev.PeerId + "不在线！请查询对方 UID 是否输入错误，询问对方程序是否处于启动状态，当对方在线时会自动进行连接");
+                        if (!ShowTunnelErrorByPeer(ev.PeerId, "对方不在线，等待对方上线后将自动重连", durationSeconds: 0))
+                            ShowGlobalError($"对端 {ev.PeerId} 不在线，等待上线后自动重连", durationSeconds: 0, peerId: ev.PeerId);
+                        break;
+
+                    case OpenP2pLogEventKind.PeerOffline:
+                        Logger.Log("[错误] 你连接的人不在线！请查询对方 UID 是否输入错误，询问对方程序是否处于启动状态，当对方在线时会自动进行连接");
+                        if (!ShowSingleEnabledTunnelError("对方不在线，等待对方上线后将自动重连", durationSeconds: 0))
+                            ShowGlobalError("连接目标不在线，等待对方上线后自动重连", durationSeconds: 0);
+                        break;
+
+                    case OpenP2pLogEventKind.PeerOnline:
+                        Logger.Log("[提示] 对端 " + ev.PeerId + " 已上线，正在建立连接");
+                        ClearTunnelErrorByPeer(ev.PeerId);
+                        ClearPersistentGlobalError(ev.PeerId);
+                        break;
+
+                    case OpenP2pLogEventKind.NatDetected:
+                        if (ev.NatType == "2")
+                            Logger.Log("[提示] 你的 NAT 类型为对称形 Symmetric NAT，连接可能受阻，或连接时间较长");
+                        if (!string.IsNullOrEmpty(ev.PublicIp))
+                            _ = net.Getisp(ev.PublicIp);
+                        break;
+
+                    case OpenP2pLogEventKind.LoginSucceeded:
+                        Logger.Log("[提示] 你的实际 UID 为 " + ev.NodeId);
+                        break;
                 }
             }
         }
 
-        async Task DelayAndExecute()
+        private void HandlePortConflict(OpenP2pLogEvent ev)
         {
-            Logger.Log("将在 2s 后自动重新启动...");
-            await Task.Delay(2000);
-            
-            Action actionOnMainThread = () =>
-            {
-                Strapp();
-            };
+            string portLabel = ev.HasPortInfo ? ev.StateKey : "未知端口";
 
-            if (SynchronizationContext.Current != null)
+            if (fsterto)
             {
-                SynchronizationContext.Current.Post(state => actionOnMainThread(), null);
+                Logger.Log($"[错误]: 本地端口 {portLabel} 被占用，请更换相关本地端口");
+                StopOpenP2pProcess(intentional: true);
+                string msg = $"本地端口 {portLabel} 被占用，请更换本地端口（房主无需启用连接隧道）";
+                if (!ev.HasPortInfo || !ShowTunnelErrorByKey(ev.StateKey, msg, DefaultErrorDisplaySeconds))
+                    ShowGlobalError(msg);
+                ShowAlertAsync(
+                    $"本地端口 {portLabel} 被占用，连接已停止，请更换相关本地端口！\r\n注意：仅连接方需要创建并启用隧道，开房方在无隧道启用状态下启动即可。",
+                    "端口被占用",
+                    MessageBoxImage.Error);
+                return;
             }
-            else
+
+            fsterton++;
+            if (fsterton > 3)
             {
-                actionOnMainThread();
+                StopOpenP2pProcess(intentional: true);
+                ShowGlobalError("监听端口多次被占用，请排查端口冲突或安全软件");
+                ShowAlertAsync(
+                    "注意，你的计算机可能中病毒了！！\r\n请再尝试一次，如果一直这样根据之前的反馈统计情况，如果你每次打开都弹出该窗口，你的计算机极有可能中病毒了，有黑客正在监视你的计算机网络数据，请立即尝试使用杀毒软件\r\n请尝试使用杀毒软件进行全盘查杀，或使用 卡巴斯基病毒清除工具、360 系统急救箱或火绒恶性木马专杀工具\r\n等工具进行查杀",
+                    "警告",
+                    MessageBoxImage.Hand);
+                return;
             }
+
+            Logger.Log($"[错误]: 本地端口 {portLabel} 被占用，当前为监听连接端口，正在尝试切换端口并重启");
+            StopOpenP2pProcess(intentional: false);
+            ShowGlobalError($"监听端口 {portLabel} 被占用，正在切换端口并重启…");
+
+            if (ev.HasPortInfo && sjson?.config?.Network != null && sjson.config.Network.PublicIPPort == ev.Port)
+            {
+                if (sjson.config.Network.PublicIPPort < 5000)
+                    sjson.config.Network.PublicIPPort = 65000;
+                else
+                    sjson.config.Network.PublicIPPort -= 233;
+                sjson.Save();
+            }
+
+            ScheduleRestart(300);
         }
     }
 }

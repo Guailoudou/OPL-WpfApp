@@ -67,16 +67,7 @@ namespace OPL_WpfApp.easyTier
             {
                 if (!string.IsNullOrEmpty(e.Data))
                 {
-                    mainWindow.Dispatcher.Invoke(() => 
-                    {
-                        //richOutput.AppendText(e.Data + Environment.NewLine);
-                        mainWindow.richOutput.Text = e.Data + Environment.NewLine + mainWindow.richOutput.Text;
-                        //richOutput.ScrollToEnd(); 
-
-
-
-                        //Checkopen(e.Data);
-                    });
+                    Logger.AppendUiLine(e.Data);
                 }
             });
             //bool tl = true;
@@ -237,11 +228,11 @@ namespace OPL_WpfApp.easyTier
                             //string rx = "0",tx = "0";
                                 if (string.Equals(n.Cost, "Local", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    bb = System.Windows.Media.Brushes.Green;
+                                    bb = new SolidColorBrush(Color.FromRgb(16, 185, 129));
                                 }
                                 else
                                 {
-                                    bb = System.Windows.Media.Brushes.DeepSkyBlue;
+                                    bb = new SolidColorBrush(Color.FromRgb(56, 189, 248));
                                 }
                             //try
                             //{

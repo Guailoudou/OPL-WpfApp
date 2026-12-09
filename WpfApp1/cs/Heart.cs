@@ -1,87 +1,152 @@
 using System;
-using System.Net.Sockets;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using OPL_WpfApp.Utils;
 
 namespace userdata
 {
     /// <summary>
-    /// TCP 隧道保活客户端
+    /// TCP 隧道保活客户端（后台线程建连与发送，避免阻塞 UI 线程）
     /// </summary>
-    public class TcpClientWithKeepAlive
+    public class TcpClientWithKeepAlive : IDisposable
     {
-        private const int KEEP_ALIVE_INTERVAL_SEC = 1;
-        private readonly Socket _client;
+        private const int KEEP_ALIVE_INTERVAL_MS = 1000;
+        private readonly string _ipAddress;
+        private readonly int _port;
+        private readonly object _sync = new object();
+        private readonly ManualResetEventSlim _stopSignal = new ManualResetEventSlim(false);
+        private Socket _client;
         private Thread _keepAliveThread;
-        private volatile bool _shouldStopKeepAlive = true;
+        private volatile bool _stopped;
 
         public TcpClientWithKeepAlive(string ipAddress, int port)
         {
-            _client = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            _ipAddress = ipAddress;
+            _port = port;
+            _keepAliveThread = new Thread(RunKeepAliveLoop)
+            {
+                IsBackground = true,
+                Name = $"OPL-TcpKeepAlive-{port}"
+            };
+            _keepAliveThread.Start();
+        }
 
+        private void RunKeepAliveLoop()
+        {
+            Socket socket = null;
             try
             {
-                IPEndPoint endPoint = new IPEndPoint(IPAddress.Parse(ipAddress), port);
-                _client.Connect(endPoint);
+                socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                lock (_sync)
+                {
+                    if (_stopped)
+                    {
+                        socket.Dispose();
+                        return;
+                    }
+                    _client = socket;
+                }
 
-                Logger.Log($"[提示]TCP Connected to {ipAddress}:{port} 开启隧道保活");
-                _shouldStopKeepAlive = false;
-                _keepAliveThread = new Thread(SendKeepAliveMessage) { IsBackground = true };
-                _keepAliveThread.Start();
+                IPEndPoint endPoint = new IPEndPoint(IPAddress.Parse(_ipAddress), _port);
+                socket.Connect(endPoint);
+                if (_stopped)
+                    return;
+
+                Logger.Log($"[提示]TCP Connected to {_ipAddress}:{_port} 开启隧道保活");
+
+                byte[] buffer = Encoding.ASCII.GetBytes("\x00");
+                while (!_stopped)
+                {
+                    if (!socket.Connected)
+                        break;
+
+                    try
+                    {
+                        socket.Send(buffer);
+                    }
+                    catch (SocketException)
+                    {
+                        break;
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        break;
+                    }
+
+                    if (_stopSignal.Wait(KEEP_ALIVE_INTERVAL_MS))
+                        break;
+                }
             }
             catch (SocketException se)
             {
-                Logger.Log($"SocketException: {se.Message}");
+                if (!_stopped)
+                    Logger.Log($"[提示]隧道保活连接结束 ({_ipAddress}:{_port}): {se.Message}");
             }
-        }
-
-        private void SendKeepAliveMessage()
-        {
-            byte[] buffer = Encoding.ASCII.GetBytes("\x00");
-            while (!_shouldStopKeepAlive)
+            catch (ObjectDisposedException)
             {
-                if (_client.Connected)
-                {
-                    try
-                    {
-                        _client.Send(buffer);
-                    }
-                    catch (SocketException) { }
-                }
-                Thread.Sleep(TimeSpan.FromSeconds(KEEP_ALIVE_INTERVAL_SEC));
+                // 正常关闭时忽略
+            }
+            finally
+            {
+                CloseSocket(socket);
             }
         }
 
         public void StopSendingKeepAlive()
         {
-            _shouldStopKeepAlive = true;
+            if (_stopped)
+                return;
+
+            _stopped = true;
+            _stopSignal.Set();
+
+            Socket socket;
+            lock (_sync)
+            {
+                socket = _client;
+                _client = null;
+            }
+
+            CloseSocket(socket);
+        }
+
+        private static void CloseSocket(Socket socket)
+        {
+            if (socket == null)
+                return;
+
             try
             {
-                if (_client.Connected)
-                    _client.Shutdown(SocketShutdown.Both);
+                if (socket.Connected)
+                    socket.Shutdown(SocketShutdown.Both);
             }
-            catch (Exception ex) when (ex is ObjectDisposedException || ex is InvalidOperationException)
+            catch { }
+
+            try
             {
-                Logger.Log($"SocketException: {ex.Message}");
+                socket.Close();
             }
-            finally
-            {
-                _client.Close();
-            }
+            catch { }
+        }
+
+        public void Dispose()
+        {
+            StopSendingKeepAlive();
+            _stopSignal.Dispose();
         }
     }
 
     /// <summary>
     /// UDP 隧道保活客户端
     /// </summary>
-    public class UdpClientKeepAlive
+    public class UdpClientKeepAlive : IDisposable
     {
         private const int KEEP_ALIVE_INTERVAL_SEC = 1;
         private readonly UdpClient _udpClient;
         private Timer _keepAliveTimer;
+        private volatile bool _stopped;
 
         public UdpClientKeepAlive(string ipAddress, int port)
         {
@@ -103,14 +168,23 @@ namespace userdata
             byte[] buffer = Encoding.ASCII.GetBytes("\x00");
             _keepAliveTimer = new Timer((state) =>
             {
-                _udpClient.Send(buffer, buffer.Length, remoteEP);
+                if (_stopped) return;
+                try
+                {
+                    _udpClient.Send(buffer, buffer.Length, remoteEP);
+                }
+                catch { }
             }, null, TimeSpan.Zero, TimeSpan.FromSeconds(KEEP_ALIVE_INTERVAL_SEC));
         }
 
         public void StopSendingKeepAlive()
         {
+            _stopped = true;
             _keepAliveTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+            _keepAliveTimer?.Dispose();
             _udpClient?.Close();
         }
+
+        public void Dispose() => StopSendingKeepAlive();
     }
 }

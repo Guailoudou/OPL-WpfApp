@@ -9,12 +9,30 @@
         ui:WindowHelper.SystemBackdropType="Mica"
         ui:WindowHelper.UseModernWindowStyle="True"
         xmlns:local="clr-namespace:OPL_WpfApp.minui"
-        Title="手动复制" Height="320" Width="480" MinHeight="280" MinWidth="400" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14">
-    <Grid Margin="24,18,24,20">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock Text="手动复制联机码" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,16"/>
-        <TextBox Grid.Row="1" TextWrapping="Wrap" Text="TextBlock" Name="copybox" IsReadOnly="True" VerticalScrollBarVisibility="Auto"/>
-        <TextBlock Grid.Row="2" Text="若自动复制失败，请选中上方文本后按 Ctrl+C。" Margin="0,12,0,12" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
-        <Button Grid.Row="3" Content="关闭" Click="Button_Click" HorizontalAlignment="Right" Width="100"/>
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13.5"
+        TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True"
+        Title="手动复制" Height="340" Width="480" MinHeight="300" MinWidth="420"
+        ShowInTaskbar="False">
+    <Grid Margin="22,18,22,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Margin="0,0,0,14">
+            <TextBlock Text="手动复制联机码" Style="{StaticResource PageTitleStyle}" FontSize="20"/>
+            <TextBlock Text="剪贴板访问受限时，请选中下方内容后按 Ctrl+C 复制" Style="{StaticResource PageSubtitleStyle}"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource SurfaceCardStyle}" Padding="14">
+            <TextBox Name="copybox" Text="" Style="{StaticResource SeamlessTextBoxStyle}"
+                     FontFamily="Cascadia Mono, Consolas" FontSize="13"/>
+        </Border>
+
+        <Button Grid.Row="2" Content="关闭" Click="Button_Click" HorizontalAlignment="Right"
+                MinWidth="96" Height="36" Margin="0,16,0,0" IsCancel="True" IsDefault="True"
+                Style="{StaticResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"/>
     </Grid>
 </Window>

@@ -9,31 +9,71 @@
         ui:ThemeManager.IsThemeAware="True"
         ui:WindowHelper.SystemBackdropType="Mica"
         ui:WindowHelper.UseModernWindowStyle="True"
-        Title="编辑隧道" Height="440" Width="460" MinHeight="440" MinWidth="440" ResizeMode="NoResize" ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14">
-    <Grid Margin="24,18,24,20">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <StackPanel>
-            <TextBlock Text="编辑隧道" FontSize="22" FontWeight="SemiBold"/>
-            <TextBlock Text="带 * 的项目为必填项" Margin="0,4,0,18" Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13.5"
+        TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True"
+        Title="编辑隧道" Height="470" Width="468" MinHeight="470" MinWidth="450"
+        ResizeMode="NoResize" ShowInTaskbar="False">
+    <Grid Margin="22,18,22,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Margin="0,0,0,16">
+            <TextBlock Text="编辑隧道" Style="{StaticResource PageTitleStyle}" FontSize="20"/>
+            <TextBlock Text="修改隧道参数并保存更改，带 * 为必填项" Style="{StaticResource PageSubtitleStyle}"/>
         </StackPanel>
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="112"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-            <Label Content="名称" Target="{Binding ElementName=names}" VerticalAlignment="Center"/>
-            <TextBox Grid.Column="1" x:Name="names" MinHeight="36" VerticalContentAlignment="Center"/>
-            <Label Grid.Row="1" Content="UID *" Target="{Binding ElementName=SUID}" VerticalAlignment="Center"/>
-            <TextBox Grid.Row="1" Grid.Column="1" x:Name="SUID" MinHeight="36" VerticalContentAlignment="Center" ToolTip="房主 UID"/>
-            <Label Grid.Row="2" Content="远程端口 *" Target="{Binding ElementName=Sport}" VerticalAlignment="Center"/>
-            <TextBox Grid.Row="2" Grid.Column="1" x:Name="Sport" MinHeight="36" VerticalContentAlignment="Center"/>
-            <Label Grid.Row="3" Content="本地端口" Target="{Binding ElementName=Cport}" VerticalAlignment="Center"/>
-            <TextBox Grid.Row="3" Grid.Column="1" x:Name="Cport" MinHeight="36" VerticalContentAlignment="Center"/>
-            <Label Grid.Row="4" Content="协议 *" Target="{Binding ElementName=type}" VerticalAlignment="Center"/>
-            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="type" MinHeight="36" VerticalContentAlignment="Center" SelectionChanged="ComboBox_SelectionChanged"><ComboBoxItem Content="tcp"/><ComboBoxItem Content="udp"/></ComboBox>
-        </Grid>
-        <Grid Grid.Row="2" Margin="0,18,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button Grid.Column="1" Content="取消" MinWidth="80" Height="38" IsCancel="True"/>
-            <Button Grid.Column="3" Content="保存更改" MinWidth="112" Height="38" Click="Button_Click" IsDefault="True" Style="{StaticResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"/>
+
+        <Border Grid.Row="1" Style="{StaticResource SurfaceCardStyle}" Padding="18,16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Label Grid.Row="0" Content="名称" Target="{Binding ElementName=names}" VerticalAlignment="Center" Margin="0,0,0,12"/>
+                <TextBox Grid.Row="0" Grid.Column="1" x:Name="names" MinHeight="34" Margin="0,0,0,12" VerticalContentAlignment="Center"/>
+
+                <Label Grid.Row="1" Content="房主 UID *" Target="{Binding ElementName=SUID}" VerticalAlignment="Center" Margin="0,0,0,12"/>
+                <TextBox Grid.Row="1" Grid.Column="1" x:Name="SUID" MinHeight="34" Margin="0,0,0,12"
+                         FontFamily="Cascadia Mono, Consolas" VerticalContentAlignment="Center" ToolTip="房主 UID"/>
+
+                <Label Grid.Row="2" Content="远程端口 *" Target="{Binding ElementName=Sport}" VerticalAlignment="Center" Margin="0,0,0,12"/>
+                <TextBox Grid.Row="2" Grid.Column="1" x:Name="Sport" MinHeight="34" Margin="0,0,0,12"
+                         FontFamily="Cascadia Mono, Consolas" VerticalContentAlignment="Center"/>
+
+                <Label Grid.Row="3" Content="本地端口" Target="{Binding ElementName=Cport}" VerticalAlignment="Center" Margin="0,0,0,12"/>
+                <TextBox Grid.Row="3" Grid.Column="1" x:Name="Cport" MinHeight="34" Margin="0,0,0,12"
+                         FontFamily="Cascadia Mono, Consolas" VerticalContentAlignment="Center"/>
+
+                <Label Grid.Row="4" Content="通讯协议 *" Target="{Binding ElementName=type}" VerticalAlignment="Center"/>
+                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="type" MinHeight="34" HorizontalAlignment="Stretch"
+                          VerticalContentAlignment="Center" SelectionChanged="ComboBox_SelectionChanged">
+                    <ComboBoxItem Content="tcp"/>
+                    <ComboBoxItem Content="udp"/>
+                </ComboBox>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="1" Content="取消" MinWidth="82" Height="36" IsCancel="True"/>
+            <Button Grid.Column="3" Content="保存更改" MinWidth="108" Height="36" Click="Button_Click" IsDefault="True"
+                    Style="{StaticResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"/>
         </Grid>
     </Grid>
 </Window>

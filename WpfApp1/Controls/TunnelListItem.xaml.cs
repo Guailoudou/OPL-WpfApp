@@ -5,6 +5,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 namespace OPL_WpfApp.Controls
 {
@@ -15,8 +16,11 @@ namespace OPL_WpfApp.Controls
         private UIElement _dragRoot;
         private AdornerLayer _dragLayer;
         private DragPreviewAdorner _dragPreview;
+        private DispatcherTimer _errorTimer;
 
         public int Index { get; private set; }
+        public string StateKey { get; private set; }
+        public string PeerUid { get; private set; }
         public bool IsTunnelEnabled => EnabledCheckBox.IsChecked == true;
 
         public event EventHandler EnabledChanged;
@@ -28,6 +32,7 @@ namespace OPL_WpfApp.Controls
         public TunnelListItem()
         {
             InitializeComponent();
+            Unloaded += (s, e) => StopErrorTimer();
         }
 
         public void Bind(int index, string name, string uid, string protocol, int remotePort,
@@ -35,15 +40,89 @@ namespace OPL_WpfApp.Controls
         {
             _updating = true;
             Index = index;
-            NameText.Text = name + " 隧道";
-            UidText.Text = "UID  " + uid;
-            ProtocolText.Text = protocol.ToUpperInvariant();
+            PeerUid = (uid ?? string.Empty).Trim();
+            string protoLower = (protocol ?? "tcp").ToLowerInvariant();
+            StateKey = protoLower + ":" + localPort;
+            string safeName = string.IsNullOrWhiteSpace(name) ? "未命名" : name.Trim();
+            NameText.Text = safeName.EndsWith("隧道", StringComparison.Ordinal) ? safeName : safeName + " 隧道";
+            UidText.Text = "UID · " + uid;
+            string proto = protoLower.ToUpperInvariant();
+            ProtocolText.Text = proto;
+            if (proto == "UDP")
+            {
+                ProtocolBadge.Background = new SolidColorBrush(Color.FromArgb(26, 139, 92, 246));
+                ProtocolText.Foreground = new SolidColorBrush(Color.FromRgb(139, 92, 246));
+            }
+            else
+            {
+                ProtocolBadge.Background = new SolidColorBrush(Color.FromArgb(26, 59, 130, 246));
+                ProtocolText.Foreground = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+            }
+
             PortText.Text = remotePort + " → " + localPort;
             AddressText.Text = address;
             EnabledCheckBox.IsChecked = enabled;
+            UpdateStatus(statusBrush, statusText);
+            CardBorder.Opacity = enabled ? 1.0 : 0.68;
+            _updating = false;
+        }
+
+        public void UpdateStatus(Brush statusBrush, string statusText)
+        {
             StatusDot.Fill = statusBrush;
             StatusText.Text = statusText;
-            _updating = false;
+            if (statusBrush is SolidColorBrush scb)
+            {
+                StatusBadge.Background = new SolidColorBrush(Color.FromArgb(24, scb.Color.R, scb.Color.G, scb.Color.B));
+            }
+        }
+
+        public bool IsPersistentError { get; private set; }
+
+        public void ShowError(string message, int durationSeconds = 10)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+                return;
+
+            ErrorText.Text = message;
+            ErrorBanner.Visibility = Visibility.Visible;
+            IsPersistentError = durationSeconds <= 0;
+
+            if (IsPersistentError)
+            {
+                StopErrorTimer();
+                return;
+            }
+
+            if (_errorTimer == null)
+            {
+                _errorTimer = new DispatcherTimer();
+                _errorTimer.Tick += (s, e) => ClearError();
+            }
+
+            _errorTimer.Stop();
+            _errorTimer.Interval = TimeSpan.FromSeconds(durationSeconds);
+            _errorTimer.Start();
+        }
+
+        public void ClearError()
+        {
+            StopErrorTimer();
+            IsPersistentError = false;
+            ErrorBanner.Visibility = Visibility.Collapsed;
+            ErrorText.Text = string.Empty;
+        }
+
+        public void ClearPersistentError()
+        {
+            if (IsPersistentError)
+                ClearError();
+        }
+
+        private void StopErrorTimer()
+        {
+            if (_errorTimer != null)
+                _errorTimer.Stop();
         }
 
         public void SetEditingEnabled(bool enabled)

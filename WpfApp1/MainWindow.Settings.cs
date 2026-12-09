@@ -1,7 +1,11 @@
 using System;
+using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 using iNKORE.UI.WPF.Modern;
 using iNKORE.UI.WPF.Modern.Controls;
 using OPL_WpfApp.Utils;
@@ -42,6 +46,7 @@ namespace OPL_WpfApp
                         SetThene("Dark");
                         break;
                 }
+                ApplyBackgroundVisualParams();
             }
         }
         
@@ -70,6 +75,378 @@ namespace OPL_WpfApp
             set.settings.Color = color.Color.ToString();
             set.Write();
             MessageBox.Show($"设置颜色成功{color.Color} 部分样式可能需要重启生效");
+        }
+
+        private static readonly string[] SupportedImageExtensions =
+            { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp" };
+
+        private bool _loadingBackgroundSettings;
+
+        private void SelectBackground_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = "选择自定义背景图片",
+                Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|所有文件 (*.*)|*.*",
+                CheckFileExists = true
+            };
+
+            if (dialog.ShowDialog(this) == true)
+                ApplySelectedBackgroundFile(dialog.FileName);
+        }
+
+        private void BackgroundPreview_DragOver(object sender, DragEventArgs e)
+        {
+            string file = ExtractDroppedImagePath(e);
+            e.Effects = file != null ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        private void BackgroundPreview_Drop(object sender, DragEventArgs e)
+        {
+            string file = ExtractDroppedImagePath(e);
+            if (file != null)
+                ApplySelectedBackgroundFile(file);
+            e.Handled = true;
+        }
+
+        private static string ExtractDroppedImagePath(DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+                return null;
+            if (!(e.Data.GetData(DataFormats.FileDrop) is string[] files) || files.Length == 0)
+                return null;
+
+            string path = files[0];
+            if (!File.Exists(path))
+                return null;
+
+            string ext = Path.GetExtension(path);
+            return SupportedImageExtensions.Any(s => string.Equals(s, ext, StringComparison.OrdinalIgnoreCase))
+                ? path
+                : null;
+        }
+
+        private void ApplySelectedBackgroundFile(string sourcePath)
+        {
+            try
+            {
+                BitmapImage previewBitmap = LoadBitmapUnlocked(sourcePath);
+                string cachedPath = CopyBackgroundToAppBin(sourcePath);
+                BitmapImage activeBitmap = string.Equals(cachedPath, sourcePath, StringComparison.OrdinalIgnoreCase)
+                    ? previewBitmap
+                    : LoadBitmapUnlocked(cachedPath);
+
+                set.settings.BackgroundImagePath = cachedPath;
+                set.Write();
+
+                ApplyBackgroundBitmap(activeBitmap);
+                ApplyBackgroundVisualParams();
+                Logger.Log("[提示] 已更新自定义背景图片");
+            }
+            catch (Exception ex)
+            {
+                Logger.Log("[错误] 加载自定义背景图片失败：" + ex.Message, "错误");
+                MessageBox.Show("无法加载所选图片，请确认文件格式有效（支持 PNG / JPG / BMP / GIF 等）。\n" + ex.Message, "背景设置失败");
+            }
+        }
+
+        private void ClearBackground_Click(object sender, RoutedEventArgs e)
+        {
+            ClearBackgroundDisplay();
+            DeleteCachedBackgroundFiles();
+            set.settings.BackgroundImagePath = "";
+            set.Write();
+            Logger.Log("[提示] 已清除自定义背景图片");
+        }
+
+        private void BackgroundOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsInitialized || _loadingBackgroundSettings || BackgroundOpacityText == null || set?.settings == null)
+                return;
+
+            double value = Clamp(BackgroundOpacitySlider.Value, 0.1, 1.0);
+            set.settings.BackgroundOpacity = Math.Round(value, 2);
+            ApplyBackgroundVisualParams();
+        }
+
+        private void BackgroundTabOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsInitialized || _loadingBackgroundSettings || BackgroundTabOpacityText == null || set?.settings == null)
+                return;
+
+            double value = Clamp(BackgroundTabOpacitySlider.Value, 0.0, 1.0);
+            set.settings.BackgroundTabOpacity = Math.Round(value, 2);
+            ApplyBackgroundVisualParams();
+        }
+
+        private void BackgroundContentOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsInitialized || _loadingBackgroundSettings || BackgroundContentOpacityText == null || set?.settings == null)
+                return;
+
+            double value = Clamp(BackgroundContentOpacitySlider.Value, 0.0, 1.0);
+            set.settings.BackgroundContentOpacity = Math.Round(value, 2);
+            ApplyBackgroundVisualParams();
+        }
+
+        private void BackgroundBlurSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsInitialized || _loadingBackgroundSettings || BackgroundBlurText == null || set?.settings == null)
+                return;
+
+            double value = Math.Round(Clamp(BackgroundBlurSlider.Value, 0, 24));
+            set.settings.BackgroundBlur = value;
+            ApplyBackgroundVisualParams();
+        }
+
+        private void BackgroundSlider_Commit(object sender, RoutedEventArgs e)
+        {
+            if (IsInitialized && !_loadingBackgroundSettings && set?.settings != null)
+                set.Write();
+        }
+
+        private void BackgroundStretchCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsInitialized || _loadingBackgroundSettings || set?.settings == null)
+                return;
+
+            if (BackgroundStretchCombo?.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+            {
+                set.settings.BackgroundStretch = tag;
+                ApplyBackgroundVisualParams();
+                set.Write();
+            }
+        }
+
+        private void LoadCustomBackgroundSettings()
+        {
+            _loadingBackgroundSettings = true;
+            try
+            {
+                ThemeManager.RemoveActualThemeChangedHandler(this, OnActualThemeChangedForBackground);
+                ThemeManager.AddActualThemeChangedHandler(this, OnActualThemeChangedForBackground);
+
+                double opacity = Clamp(set.settings.BackgroundOpacity <= 0 ? 0.6 : set.settings.BackgroundOpacity, 0.1, 1.0);
+                double tabOpacity = Clamp(set.settings.BackgroundTabOpacity, 0.0, 1.0);
+                double contentOpacity = Clamp(set.settings.BackgroundContentOpacity, 0.0, 1.0);
+                double blur = Clamp(set.settings.BackgroundBlur, 0, 24);
+                string stretchName = string.IsNullOrWhiteSpace(set.settings.BackgroundStretch)
+                    ? "UniformToFill"
+                    : set.settings.BackgroundStretch;
+
+                set.settings.BackgroundOpacity = opacity;
+                set.settings.BackgroundTabOpacity = tabOpacity;
+                set.settings.BackgroundContentOpacity = contentOpacity;
+                set.settings.BackgroundBlur = blur;
+                set.settings.BackgroundStretch = stretchName;
+
+                BackgroundOpacitySlider.Value = opacity;
+                BackgroundTabOpacitySlider.Value = tabOpacity;
+                BackgroundContentOpacitySlider.Value = contentOpacity;
+                BackgroundBlurSlider.Value = blur;
+
+                foreach (ComboBoxItem item in BackgroundStretchCombo.Items)
+                {
+                    if (string.Equals(item.Tag as string, stretchName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        BackgroundStretchCombo.SelectedItem = item;
+                        break;
+                    }
+                }
+
+                string path = set.settings.BackgroundImagePath;
+                if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                {
+                    try
+                    {
+                        BitmapImage bitmap = LoadBitmapUnlocked(path);
+                        ApplyBackgroundBitmap(bitmap);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log("[警告] 恢复自定义背景图片失败：" + ex.Message, "警告");
+                        ClearBackgroundDisplay();
+                    }
+                }
+                else
+                {
+                    ClearBackgroundDisplay();
+                }
+
+                ApplyBackgroundVisualParams();
+            }
+            finally
+            {
+                _loadingBackgroundSettings = false;
+            }
+        }
+
+        private void OnActualThemeChangedForBackground(object sender, RoutedEventArgs e)
+        {
+            ApplyBackgroundVisualParams();
+        }
+
+        private void ApplyBackgroundBitmap(BitmapImage bitmap)
+        {
+            BackgroundImage.Source = bitmap;
+            BackgroundPreviewImage.Source = bitmap;
+            BackgroundEmptyHint.Visibility = Visibility.Collapsed;
+            CustomBackgroundLayer.Visibility = Visibility.Visible;
+            ClearBackgroundButton.IsEnabled = true;
+            BackgroundOptionsPanel.IsEnabled = true;
+        }
+
+        private void ClearBackgroundDisplay()
+        {
+            BackgroundImage.Source = null;
+            BackgroundPreviewImage.Source = null;
+            BackgroundEmptyHint.Visibility = Visibility.Visible;
+            CustomBackgroundLayer.Visibility = Visibility.Collapsed;
+            ClearBackgroundButton.IsEnabled = false;
+            BackgroundOptionsPanel.IsEnabled = false;
+            RestoreDefaultSurfaceResources();
+        }
+
+        private void RestoreDefaultSurfaceResources()
+        {
+            Resources["DefaultSurfaceVisibility"] = Visibility.Visible;
+            Resources["CustomSurfaceVisibility"] = Visibility.Collapsed;
+            Resources["CustomTabSurfaceOpacity"] = 0.0;
+            Resources["CustomTabBorderOpacity"] = 0.0;
+            Resources["ContentDividerThickness"] = new Thickness(1, 0, 0, 0);
+            Resources["LeftFooterBorderThickness"] = new Thickness(0, 1, 0, 0);
+            Resources["RightFooterBorderThickness"] = new Thickness(1, 1, 0, 0);
+            Resources["LeftFooterMargin"] = new Thickness(0);
+            Resources.Remove(ThemeKeys.CardBackgroundFillColorDefaultBrushKey);
+            Resources.Remove(ThemeKeys.CardBackgroundFillColorSecondaryBrushKey);
+        }
+
+        private void ApplyBackgroundVisualParams()
+        {
+            if (BackgroundImage == null || BackgroundBlurEffect == null ||
+                BackgroundOpacityText == null || BackgroundTabOpacityText == null ||
+                BackgroundContentOpacityText == null || BackgroundBlurText == null || set?.settings == null)
+                return;
+
+            double opacity = Clamp(set.settings.BackgroundOpacity, 0.1, 1.0);
+            double tabOpacity = Clamp(set.settings.BackgroundTabOpacity, 0.0, 1.0);
+            double contentOpacity = Clamp(set.settings.BackgroundContentOpacity, 0.0, 1.0);
+            double blur = Clamp(set.settings.BackgroundBlur, 0, 24);
+            Stretch stretch = ParseStretch(set.settings.BackgroundStretch);
+
+            BackgroundImage.Opacity = opacity;
+            BackgroundImage.Stretch = stretch;
+            BackgroundBlurEffect.Radius = blur;
+            // 模糊半径大于 0 且铺满模式时轻微外扩，避免窗口边缘出现发白羽化边
+            BackgroundImage.Margin = (blur > 0 && stretch == Stretch.UniformToFill)
+                ? new Thickness(-blur)
+                : new Thickness(0);
+
+            BackgroundOpacityText.Text = $"{(int)Math.Round(opacity * 100)}%";
+            BackgroundTabOpacityText.Text = $"{(int)Math.Round(tabOpacity * 100)}%";
+            BackgroundContentOpacityText.Text = $"{(int)Math.Round(contentOpacity * 100)}%";
+            BackgroundBlurText.Text = $"{(int)Math.Round(blur)} px";
+
+            bool hasCustomBg = BackgroundImage.Source != null;
+            if (!hasCustomBg)
+            {
+                RestoreDefaultSurfaceResources();
+                return;
+            }
+
+            Resources["DefaultSurfaceVisibility"] = Visibility.Collapsed;
+            Resources["CustomSurfaceVisibility"] = Visibility.Visible;
+            Resources["CustomTabSurfaceOpacity"] = tabOpacity;
+            Resources["CustomTabBorderOpacity"] = tabOpacity > 0.01 ? 1.0 : 0.0;
+            Resources["ContentDividerThickness"] = new Thickness(0);
+            Resources["LeftFooterBorderThickness"] = new Thickness(0);
+            Resources["RightFooterBorderThickness"] = new Thickness(0);
+            Resources["LeftFooterMargin"] = new Thickness(10, 0, 2, 10);
+
+            bool isDark = ThemeManager.GetActualTheme(this) == ElementTheme.Dark
+                || ThemeManager.Current?.ActualApplicationTheme == ApplicationTheme.Dark;
+            byte primaryAlpha = (byte)Math.Round(contentOpacity * 245);
+            byte secondaryAlpha = (byte)Math.Round(contentOpacity * 200);
+            Color baseCardColor = isDark ? Color.FromRgb(34, 34, 34) : Color.FromRgb(255, 255, 255);
+
+            var primaryCardBrush = new SolidColorBrush(Color.FromArgb(primaryAlpha, baseCardColor.R, baseCardColor.G, baseCardColor.B));
+            primaryCardBrush.Freeze();
+            var secondaryCardBrush = new SolidColorBrush(Color.FromArgb(secondaryAlpha, baseCardColor.R, baseCardColor.G, baseCardColor.B));
+            secondaryCardBrush.Freeze();
+
+            Resources[ThemeKeys.CardBackgroundFillColorDefaultBrushKey] = primaryCardBrush;
+            Resources[ThemeKeys.CardBackgroundFillColorSecondaryBrushKey] = secondaryCardBrush;
+        }
+
+        private static BitmapImage LoadBitmapUnlocked(string filePath)
+        {
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+            bitmap.DecodePixelWidth = 1920;
+            bitmap.UriSource = new Uri(Path.GetFullPath(filePath), UriKind.Absolute);
+            bitmap.EndInit();
+            bitmap.Freeze();
+            return bitmap;
+        }
+
+        private static string CopyBackgroundToAppBin(string sourcePath)
+        {
+            string binDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin");
+            Directory.CreateDirectory(binDir);
+
+            string ext = Path.GetExtension(sourcePath);
+            if (string.IsNullOrWhiteSpace(ext))
+                ext = ".png";
+
+            string targetPath = Path.Combine(binDir, "custom_bg" + ext.ToLowerInvariant());
+            string fullSource = Path.GetFullPath(sourcePath);
+            string fullTarget = Path.GetFullPath(targetPath);
+
+            if (!string.Equals(fullSource, fullTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                DeleteCachedBackgroundFiles(exceptPath: fullTarget);
+                File.Copy(fullSource, fullTarget, overwrite: true);
+            }
+
+            return targetPath;
+        }
+
+        private static void DeleteCachedBackgroundFiles(string exceptPath = null)
+        {
+            try
+            {
+                string binDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin");
+                if (!Directory.Exists(binDir))
+                    return;
+
+                foreach (string file in Directory.GetFiles(binDir, "custom_bg.*"))
+                {
+                    if (exceptPath != null &&
+                        string.Equals(Path.GetFullPath(file), exceptPath, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    try { File.Delete(file); } catch { }
+                }
+            }
+            catch { }
+        }
+
+        private static Stretch ParseStretch(string value)
+        {
+            if (string.Equals(value, "Uniform", StringComparison.OrdinalIgnoreCase))
+                return Stretch.Uniform;
+            if (string.Equals(value, "Fill", StringComparison.OrdinalIgnoreCase))
+                return Stretch.Fill;
+            return Stretch.UniformToFill;
+        }
+
+        private static double Clamp(double value, double min, double max)
+        {
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
         }
 
         private void Autoup_op(object sender, RoutedEventArgs e)
@@ -278,6 +655,7 @@ namespace OPL_WpfApp
             {
                 CleanLogCheck.IsChecked = true;
             }
+            LoadCustomBackgroundSettings();
             Autoup_bootn.Checked += Auto_boot;
             Autoup_bootn.Unchecked += UnAuto_boot;
 

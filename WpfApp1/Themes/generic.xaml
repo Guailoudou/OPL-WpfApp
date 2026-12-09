@@ -5,64 +5,93 @@
 
     <Style TargetType="{x:Type local:etinfo}">
         <Setter Property="HorizontalAlignment" Value="Stretch"/>
-        <Setter Property="Background" Value="#12FFFFFF"/>
-        <Setter Property="BorderBrush" Value="#FF808080"/>
+        <Setter Property="Background" Value="{DynamicResource {x:Static ui:ThemeKeys.CardBackgroundFillColorDefaultBrushKey}}"/>
+        <Setter Property="BorderBrush" Value="#FF94A3B8"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="Margin" Value="0,0,0,8"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type local:etinfo}">
-                    <Border Background="{TemplateBinding Background}"
-                            BorderBrush="#327F7F7F" BorderThickness="1"
-                            Padding="14,12" CornerRadius="8">
+                    <Border x:Name="CardRoot"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"
+                            BorderThickness="1"
+                            Padding="14,12" CornerRadius="8"
+                            SnapsToDevicePixels="True">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="2*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto" MinWidth="70"/>
+                                <ColumnDefinition Width="2.1*"/>
+                                <ColumnDefinition Width="1*"/>
+                                <ColumnDefinition Width="1*"/>
+                                <ColumnDefinition Width="Auto" MinWidth="78"/>
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel>
-                                <TextBlock Text="{TemplateBinding Hostname}" FontSize="15"
-                                           FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                <StackPanel Orientation="Horizontal" Margin="0,6,12,0">
-                                    <TextBlock x:Name="IpTextBlock" Text="{TemplateBinding IpAddress}"
-                                               VerticalAlignment="Center" FontFamily="Consolas"
-                                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                    <Button x:Name="PART_CopyButton" Width="30" Height="30" Margin="6,0,0,0"
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="{TemplateBinding Hostname}" FontSize="14.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,5,0,0" VerticalAlignment="Center">
+                                    <Border CornerRadius="5" Padding="7,3"
+                                            Background="{DynamicResource {x:Static ui:ThemeKeys.ControlAltFillColorSecondaryBrushKey}}"
+                                            BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.ControlStrokeColorDefaultBrushKey}}"
+                                            BorderThickness="1">
+                                        <TextBlock x:Name="IpTextBlock" Text="{TemplateBinding IpAddress}"
+                                                   VerticalAlignment="Center" FontSize="12"
+                                                   FontFamily="Cascadia Mono, Consolas"
+                                                   FontWeight="Medium"
+                                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </Border>
+                                    <Button x:Name="PART_CopyButton" Width="28" Height="28" Margin="6,0,0,0"
                                             Padding="0" ToolTip="复制 IP 地址"
-                                            AutomationProperties.Name="复制 IP 地址">
-                                        <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Copy_20_Regular}"/>
+                                            AutomationProperties.Name="复制 IP 地址"
+                                            Style="{DynamicResource SubtleIconButtonStyle}">
+                                        <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Copy_16_Regular}" FontSize="14"/>
                                     </Button>
                                 </StackPanel>
                             </StackPanel>
 
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="下载" FontSize="12"
-                                           Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
-                                <TextBlock Text="{TemplateBinding RxData}" Margin="0,4,8,0"
-                                           FontFamily="Consolas" TextTrimming="CharacterEllipsis"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <TextBlock Text="下载" FontSize="11.5"
+                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorTertiaryBrushKey}}"/>
+                                <TextBlock Text="{TemplateBinding RxData}" Margin="0,4,0,0"
+                                           FontSize="12.5" FontFamily="Cascadia Mono, Consolas"
+                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                                           TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
 
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                <TextBlock Text="上传" FontSize="12"
-                                           Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
-                                <TextBlock Text="{TemplateBinding TxData}" Margin="0,4,8,0"
-                                           FontFamily="Consolas" TextTrimming="CharacterEllipsis"/>
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <TextBlock Text="上传" FontSize="11.5"
+                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorTertiaryBrushKey}}"/>
+                                <TextBlock Text="{TemplateBinding TxData}" Margin="0,4,0,0"
+                                           FontSize="12.5" FontFamily="Cascadia Mono, Consolas"
+                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
+                                           TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
 
-                            <StackPanel Grid.Column="3" VerticalAlignment="Center">
-                                <TextBlock Text="延迟" FontSize="12"
-                                           Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
-                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                    <Ellipse Width="8" Height="8" Fill="{TemplateBinding BorderBrush}"
-                                             Stroke="#667F7F7F" Margin="0,0,6,0"/>
-                                    <TextBlock Text="{TemplateBinding LatMs}"/>
-                                </StackPanel>
+                            <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <TextBlock Text="延迟" FontSize="11.5" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorTertiaryBrushKey}}"/>
+                                <Border Margin="0,4,0,0" CornerRadius="10" Padding="8,2"
+                                        Background="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="7" Height="7" Fill="{TemplateBinding BorderBrush}"
+                                                 Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{TemplateBinding LatMs}" FontSize="12"
+                                                   FontFamily="Cascadia Mono, Consolas" FontWeight="Medium"
+                                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"/>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="CardRoot" Property="Background"
+                                    Value="{DynamicResource {x:Static ui:ThemeKeys.ControlFillColorSecondaryBrushKey}}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
