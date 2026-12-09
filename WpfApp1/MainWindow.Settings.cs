@@ -313,11 +313,7 @@ namespace OPL_WpfApp
             Resources["DefaultSurfaceVisibility"] = Visibility.Visible;
             Resources["CustomSurfaceVisibility"] = Visibility.Collapsed;
             Resources["CustomTabSurfaceOpacity"] = 0.0;
-            Resources["CustomTabBorderOpacity"] = 0.0;
-            Resources["ContentDividerThickness"] = new Thickness(1, 0, 0, 0);
-            Resources["LeftFooterBorderThickness"] = new Thickness(0, 1, 0, 0);
-            Resources["RightFooterBorderThickness"] = new Thickness(1, 1, 0, 0);
-            Resources["LeftFooterMargin"] = new Thickness(0);
+            Resources["CustomTabBorderOpacity"] = 1.0;
             Resources.Remove(ThemeKeys.CardBackgroundFillColorDefaultBrushKey);
             Resources.Remove(ThemeKeys.CardBackgroundFillColorSecondaryBrushKey);
         }
@@ -359,10 +355,6 @@ namespace OPL_WpfApp
             Resources["CustomSurfaceVisibility"] = Visibility.Visible;
             Resources["CustomTabSurfaceOpacity"] = tabOpacity;
             Resources["CustomTabBorderOpacity"] = tabOpacity > 0.01 ? 1.0 : 0.0;
-            Resources["ContentDividerThickness"] = new Thickness(0);
-            Resources["LeftFooterBorderThickness"] = new Thickness(0);
-            Resources["RightFooterBorderThickness"] = new Thickness(0);
-            Resources["LeftFooterMargin"] = new Thickness(10, 0, 2, 10);
 
             bool isDark = ThemeManager.GetActualTheme(this) == ElementTheme.Dark
                 || ThemeManager.Current?.ActualApplicationTheme == ApplicationTheme.Dark;

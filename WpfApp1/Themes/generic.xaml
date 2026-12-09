@@ -38,7 +38,7 @@
                                             BorderThickness="1">
                                         <TextBlock x:Name="IpTextBlock" Text="{TemplateBinding IpAddress}"
                                                    VerticalAlignment="Center" FontSize="12"
-                                                   FontFamily="Cascadia Mono, Consolas"
+                                                   FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
                                                    FontWeight="Medium"
                                                    Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
                                                    TextTrimming="CharacterEllipsis"/>
@@ -56,7 +56,7 @@
                                 <TextBlock Text="下载" FontSize="11.5"
                                            Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorTertiaryBrushKey}}"/>
                                 <TextBlock Text="{TemplateBinding RxData}" Margin="0,4,0,0"
-                                           FontSize="12.5" FontFamily="Cascadia Mono, Consolas"
+                                           FontSize="12.5" FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
                                            Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
                                            TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -65,7 +65,7 @@
                                 <TextBlock Text="上传" FontSize="11.5"
                                            Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorTertiaryBrushKey}}"/>
                                 <TextBlock Text="{TemplateBinding TxData}" Margin="0,4,0,0"
-                                           FontSize="12.5" FontFamily="Cascadia Mono, Consolas"
+                                           FontSize="12.5" FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
                                            Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"
                                            TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -79,7 +79,7 @@
                                         <Ellipse Width="7" Height="7" Fill="{TemplateBinding BorderBrush}"
                                                  Margin="0,0,6,0" VerticalAlignment="Center"/>
                                         <TextBlock Text="{TemplateBinding LatMs}" FontSize="12"
-                                                   FontFamily="Cascadia Mono, Consolas" FontWeight="Medium"
+                                                   FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontWeight="Medium"
                                                    Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"/>
                                     </StackPanel>
                                 </Border>

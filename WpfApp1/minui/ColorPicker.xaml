@@ -162,35 +162,35 @@
                             <TextBlock Text="R" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
                                        Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
                             <TextBox Grid.Column="1" x:Name="TextR" LostFocus="TextBox_LostFocus"
-                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="Cascadia Mono, Consolas" Text="255"/>
+                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="{StaticResource AppMonoFontFamily}" Text="255"/>
                         </Grid>
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <TextBlock Text="G" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
                                        Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
                             <TextBox Grid.Column="1" x:Name="TextG" LostFocus="TextBox_LostFocus"
-                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="Cascadia Mono, Consolas" Text="255"/>
+                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="{StaticResource AppMonoFontFamily}" Text="255"/>
                         </Grid>
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <TextBlock Text="B" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
                                        Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
                             <TextBox Grid.Column="1" x:Name="TextB" LostFocus="TextBox_LostFocus"
-                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="Cascadia Mono, Consolas" Text="255"/>
+                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="{StaticResource AppMonoFontFamily}" Text="255"/>
                         </Grid>
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <TextBlock Text="A" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
                                        Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
                             <TextBox Grid.Column="1" x:Name="TextA" LostFocus="TextBox_LostFocus"
-                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="Cascadia Mono, Consolas" Text="255"/>
+                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="{StaticResource AppMonoFontFamily}" Text="255"/>
                         </Grid>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <TextBlock Text="#" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
                                        Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
                             <TextBox Grid.Column="1" x:Name="TextHex" LostFocus="HexTextLostFocus"
-                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="Cascadia Mono, Consolas" Text="#FFFFFFFF"/>
+                                     MinHeight="28" Padding="6,2" FontSize="12" FontFamily="{StaticResource AppMonoFontFamily}" Text="#FFFFFFFF"/>
                         </Grid>
                     </StackPanel>
                 </Grid>

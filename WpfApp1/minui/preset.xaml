@@ -9,7 +9,7 @@
         ui:ThemeManager.IsThemeAware="True"
         ui:WindowHelper.SystemBackdropType="Mica"
         ui:WindowHelper.UseModernWindowStyle="True"
-        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13.5"
+        FontFamily="{StaticResource AppFontFamily}" FontSize="13.5"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True"
         Title="游戏预设" Height="360" Width="436" MinHeight="340" MinWidth="400"
@@ -30,7 +30,7 @@
             <StackPanel>
                 <TextBlock Text="房主 UID" Style="{StaticResource FieldLabelStyle}"/>
                 <TextBox Name="SUID" MinHeight="34" Margin="0,0,0,14"
-                         FontFamily="Cascadia Mono, Consolas"
+                         FontFamily="{StaticResource AppMonoFontFamily}"
                          ui:ControlHelper.PlaceholderText="输入房主的 UID"
                          ToolTip="输入房主的 UID"/>
 

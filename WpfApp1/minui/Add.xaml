@@ -9,7 +9,7 @@
         ui:WindowHelper.SystemBackdropType="Mica"
         ui:WindowHelper.UseModernWindowStyle="True"
         mc:Ignorable="d"
-        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13.5"
+        FontFamily="{StaticResource AppFontFamily}" FontSize="13.5"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True"
         Title="添加隧道" Height="470" Width="468" MinHeight="470" MinWidth="450"
@@ -46,17 +46,17 @@
 
                 <Label Grid.Row="1" Content="房主 UID *" Target="{Binding ElementName=SUID}" VerticalAlignment="Center" Margin="0,0,0,12" ToolTip="输入房主的 UID"/>
                 <TextBox Grid.Row="1" Grid.Column="1" x:Name="SUID" MinHeight="34" Margin="0,0,0,12"
-                         FontFamily="Cascadia Mono, Consolas" ui:ControlHelper.PlaceholderText="粘贴房主提供的 UID"
+                         FontFamily="{StaticResource AppMonoFontFamily}" ui:ControlHelper.PlaceholderText="粘贴房主提供的 UID"
                          VerticalContentAlignment="Center"/>
 
                 <Label Grid.Row="2" Content="远程端口 *" Target="{Binding ElementName=Sport}" VerticalAlignment="Center" Margin="0,0,0,12" ToolTip="输入房主游戏对外开放的端口"/>
                 <TextBox Grid.Row="2" Grid.Column="1" x:Name="Sport" MinHeight="34" Margin="0,0,0,12"
-                         FontFamily="Cascadia Mono, Consolas" ui:ControlHelper.PlaceholderText="例如：25565"
+                         FontFamily="{StaticResource AppMonoFontFamily}" ui:ControlHelper.PlaceholderText="例如：25565"
                          VerticalContentAlignment="Center" TextChanged="Sport_TextChanged"/>
 
                 <Label Grid.Row="3" Content="本地端口" Target="{Binding ElementName=Cport}" VerticalAlignment="Center" Margin="0,0,0,12"/>
                 <TextBox Grid.Row="3" Grid.Column="1" x:Name="Cport" MinHeight="34" Margin="0,0,0,12"
-                         FontFamily="Cascadia Mono, Consolas" ui:ControlHelper.PlaceholderText="默认与远程端口一致"
+                         FontFamily="{StaticResource AppMonoFontFamily}" ui:ControlHelper.PlaceholderText="默认与远程端口一致"
                          VerticalContentAlignment="Center"/>
 
                 <Label Grid.Row="4" Content="通讯协议 *" Target="{Binding ElementName=type}" VerticalAlignment="Center" ToolTip="Minecraft 请选择 TCP"/>

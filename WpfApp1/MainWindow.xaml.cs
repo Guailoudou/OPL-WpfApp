@@ -45,12 +45,10 @@ namespace OPL_WpfApp
         public MainWindow_opl(string[] args)
         {
             InitializeComponent();
-            if (set.settings.EasyTierPeers != null)
-                foreach (string peer in set.settings.EasyTierPeers)
-                    EasyTierPeersList.Items.Add(peer);
+            LoadEasyTierPeers();
             WindowHelper.CenterOnScreen(this);
             Logger logger = new Logger(richOutput);
-            Uplog uplog = new Uplog(uplogbox);
+
             userData = new userdata.UserData();
             sjson = new userdata.json();
             if (sjson.config == null || sjson.config.Network == null)
@@ -73,12 +71,13 @@ namespace OPL_WpfApp
             var cachedNodes = catalogs.ReadNodes();
             if (cachedNodes != null)
                 ShowOpenP2pNodes(cachedNodes);
-            _ = net.Getthank(thank);
-            _ = CheckAndShowNewNotices();
+            _ = LoadSponsorsAsync();
+
             Relist();
             UID.Text = sjson.config.Network.Node;
             share.Text = sjson.config.Network.ShareBandwidth.ToString();
             ver.Content = AppVersion.Display;
+            AboutVersionText.Text = AppVersion.Display;
             string bgColor = ExtractBackgroundColor(args);
             if(bgColor != null) ColorBlock.SelectColor = new System.Windows.Media.SolidColorBrush(set.ParseColor(bgColor));
             
@@ -117,13 +116,6 @@ namespace OPL_WpfApp
 
             _ = RefreshOpenP2pNodes();
             _ = UpdateService.Default.CheckAsync(set.settings);
-            _ = ShowReleaseNotesAsync();
-        }
-
-        private async Task ShowReleaseNotesAsync()
-        {
-            string notes = await catalogs.ReadReleaseNotesAsync(AppVersion.Current);
-            Uplog.Log(notes ?? "暂时无法获取更新日志。");
         }
 
         private void UpdateActionAvailability()

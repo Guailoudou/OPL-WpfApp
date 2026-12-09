@@ -9,7 +9,7 @@
         ui:ThemeManager.IsThemeAware="True"
         ui:WindowHelper.SystemBackdropType="Mica"
         ui:WindowHelper.UseModernWindowStyle="True"
-        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13.5"
+        FontFamily="{StaticResource AppFontFamily}" FontSize="13.5"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True"
         Height="290" Width="430" MinHeight="280" MinWidth="390"
@@ -31,7 +31,7 @@
             <StackPanel>
                 <TextBlock Text="游戏端口" Style="{StaticResource FieldLabelStyle}"/>
                 <TextBox Name="port_text" Text="" MinHeight="36"
-                         FontFamily="Cascadia Mono, Consolas"
+                         FontFamily="{StaticResource AppMonoFontFamily}"
                          ui:ControlHelper.PlaceholderText="等待自动检测或输入端口（如 25565）"
                          VerticalContentAlignment="Center"/>
             </StackPanel>

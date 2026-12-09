@@ -322,7 +322,7 @@ jobs:
             Write-Host "No changes in urlfile-repo; skipping commit and push."
             return
           }
-          $configChanged = ([bool](git -C urlfile-repo status --porcelain -- file/json/nodes-v1.json file/json/tunnel-presets-v1.json file/releases file/json/preset.json)).ToString().ToLower()
+          $configChanged = ([bool](git -C urlfile-repo status --porcelain -- file/json/nodes-v1.json file/json/tunnel-presets-v1.json file/json/releases-v1.json file/releases file/json/preset.json)).ToString().ToLower()
           git -C urlfile-repo add -A
           git -C urlfile-repo commit -m "发布更新 app=${{ needs.check.outputs.app_update }} core=${{ needs.check.outputs.core_update }} config=$configChanged"
           if ($LASTEXITCODE -ne 0) { throw "Failed to commit changes in urlfile-repo." }

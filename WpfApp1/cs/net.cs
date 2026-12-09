@@ -17,46 +17,6 @@ namespace userdata
     internal class Net
     {
         public static bool ismirror = false;
-        public async Task Getthank(TextBox text)
-        {
-            Logger.Log($"[信息]开始赞助列表...");
-            string url = "https://file.gldhn.top/file/json/thank.json";
-            //if(ismirror)url = Getmirror(url);
-            HttpClient httpClient = new HttpClient();
-            try
-            {
-                // 发起GET请求
-
-                HttpResponseMessage response = await httpClient.GetAsync(url);
-
-                // 检查响应状态是否成功
-                if (response.IsSuccessStatusCode)
-                {
-                    // 获取响应内容的字符串形式
-                    //string isgitee = ismirror ? "gitee镜像" : "";
-                    Logger.Log($"[提示]获取充电/发电列表成功");
-                    string contentString = await response.Content.ReadAsStringAsync();
-                    var lists = JsonConvert.DeserializeObject<thanklist>(contentString);
-                    string info = "afdian.com/@guailoudou\n|用户名|金额|\n";
-                    foreach(thank item in lists.list)
-                    {
-                        info += $"|{item.name}|{item.num}|\n"; 
-                    }
-                    text.Text = info;
-
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"[错误]请求{url}过程中发生错误：{ex.Message}");
-                text.Text = "获取失败";
-                //if (ismirror)
-                //{
-                //    ismirror = false;
-                //    await Getthank(text);
-                //}
-            }
-        }
         public async Task<List<notice>> Getnotice(ItemsControl list)
         {
             Logger.Log($"[信息]开始获取公告...");
@@ -195,15 +155,6 @@ namespace userdata
                 return originalUrl;
             }
         }
-    }
-    public class thanklist
-    {
-        public List<thank> list { get; set; }
-    }
-    public class thank
-    {
-        public string name {  get; set; }
-        public string num { get; set; }
     }
     public class ipinfo //https://uapis.cn/api/ipinfo
     {

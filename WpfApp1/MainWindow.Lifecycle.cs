@@ -30,9 +30,16 @@ namespace OPL_WpfApp
             catch { }
         }
 
+        private bool _startupChecksStarted;
+
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
             this.Activate();
+            if (!_startupChecksStarted)
+            {
+                _startupChecksStarted = true;
+                _ = RunPostStartupChecksAsync();
+            }
         }
 
         /// <summary>

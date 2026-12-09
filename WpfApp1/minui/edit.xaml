@@ -9,7 +9,7 @@
         ui:ThemeManager.IsThemeAware="True"
         ui:WindowHelper.SystemBackdropType="Mica"
         ui:WindowHelper.UseModernWindowStyle="True"
-        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13.5"
+        FontFamily="{StaticResource AppFontFamily}" FontSize="13.5"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True"
         Title="编辑隧道" Height="470" Width="468" MinHeight="470" MinWidth="450"
@@ -45,15 +45,15 @@
 
                 <Label Grid.Row="1" Content="房主 UID *" Target="{Binding ElementName=SUID}" VerticalAlignment="Center" Margin="0,0,0,12"/>
                 <TextBox Grid.Row="1" Grid.Column="1" x:Name="SUID" MinHeight="34" Margin="0,0,0,12"
-                         FontFamily="Cascadia Mono, Consolas" VerticalContentAlignment="Center" ToolTip="房主 UID"/>
+                         FontFamily="{StaticResource AppMonoFontFamily}" VerticalContentAlignment="Center" ToolTip="房主 UID"/>
 
                 <Label Grid.Row="2" Content="远程端口 *" Target="{Binding ElementName=Sport}" VerticalAlignment="Center" Margin="0,0,0,12"/>
                 <TextBox Grid.Row="2" Grid.Column="1" x:Name="Sport" MinHeight="34" Margin="0,0,0,12"
-                         FontFamily="Cascadia Mono, Consolas" VerticalContentAlignment="Center"/>
+                         FontFamily="{StaticResource AppMonoFontFamily}" VerticalContentAlignment="Center"/>
 
                 <Label Grid.Row="3" Content="本地端口" Target="{Binding ElementName=Cport}" VerticalAlignment="Center" Margin="0,0,0,12"/>
                 <TextBox Grid.Row="3" Grid.Column="1" x:Name="Cport" MinHeight="34" Margin="0,0,0,12"
-                         FontFamily="Cascadia Mono, Consolas" VerticalContentAlignment="Center"/>
+                         FontFamily="{StaticResource AppMonoFontFamily}" VerticalContentAlignment="Center"/>
 
                 <Label Grid.Row="4" Content="通讯协议 *" Target="{Binding ElementName=type}" VerticalAlignment="Center"/>
                 <ComboBox Grid.Row="4" Grid.Column="1" x:Name="type" MinHeight="34" HorizontalAlignment="Stretch"

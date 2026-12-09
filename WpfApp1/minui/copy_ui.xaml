@@ -9,7 +9,7 @@
         ui:WindowHelper.SystemBackdropType="Mica"
         ui:WindowHelper.UseModernWindowStyle="True"
         xmlns:local="clr-namespace:OPL_WpfApp.minui"
-        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13.5"
+        FontFamily="{StaticResource AppFontFamily}" FontSize="13.5"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True"
         Title="手动复制" Height="340" Width="480" MinHeight="300" MinWidth="420"
@@ -28,7 +28,7 @@
 
         <Border Grid.Row="1" Style="{StaticResource SurfaceCardStyle}" Padding="14">
             <TextBox Name="copybox" Text="" Style="{StaticResource SeamlessTextBoxStyle}"
-                     FontFamily="Cascadia Mono, Consolas" FontSize="13"/>
+                     FontFamily="{StaticResource AppMonoFontFamily}" FontSize="13"/>
         </Border>
 
         <Button Grid.Row="2" Content="关闭" Click="Button_Click" HorizontalAlignment="Right"

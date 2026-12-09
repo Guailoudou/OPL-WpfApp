@@ -203,29 +203,4 @@ namespace OPL_WpfApp.Utils
             }
         }
     }
-
-    /// <summary>
-    /// 更新日志显示工具 - 将文本显示在指定 TextBox 中
-    /// </summary>
-    public class Uplog
-    {
-        private static TextBox _output;
-
-        public Uplog(TextBox output)
-        {
-            _output = output;
-        }
-
-        public static void Log(string message)
-        {
-            TextBox target = _output;
-            if (target == null)
-                return;
-
-            if (target.Dispatcher.CheckAccess())
-                target.Text = message;
-            else
-                target.Dispatcher.BeginInvoke(new Action(() => target.Text = message));
-        }
-    }
 }

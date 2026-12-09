@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sys="clr-namespace:System;assembly=mscorlib"
              xmlns:local="clr-namespace:OPL_WpfApp"
+             xmlns:utils="clr-namespace:OPL_WpfApp.Utils"
              xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
              DispatcherUnhandledException="Application_DispatcherUnhandledException">
 
@@ -14,15 +15,27 @@
                 <ui:XamlControlsResources/>
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- Custom Background Surface Defaults (used when no custom wallpaper is set) -->
+            <!-- Unified Typography (MainWindow, Dialogs, Controls, and Modern MessageBox) -->
+            <FontFamily x:Key="AppFontFamily">Segoe UI, Microsoft YaHei UI</FontFamily>
+            <FontFamily x:Key="AppMonoFontFamily">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
+            <FontFamily x:Key="{x:Static ui:ThemeKeys.ContentControlThemeFontFamilyKey}">Segoe UI, Microsoft YaHei UI</FontFamily>
+            <FontFamily x:Key="{x:Static ui:ThemeKeys.PivotTitleFontFamilyKey}">Segoe UI, Microsoft YaHei UI</FontFamily>
+            <FontFamily x:Key="{x:Static ui:ThemeKeys.PivotHeaderItemFontFamilyKey}">Segoe UI, Microsoft YaHei UI</FontFamily>
+            <sys:Double x:Key="{x:Static ui:ThemeKeys.ControlContentThemeFontSizeKey}">13.5</sys:Double>
+
+            <Style TargetType="ui:MessageBox" BasedOn="{StaticResource {x:Type ui:MessageBox}}">
+                <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+                <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+                <Setter Property="UseLayoutRounding" Value="True"/>
+            </Style>
+
+            <!-- Floating Sidebar & Custom Background Surface Defaults -->
             <sys:Double x:Key="CustomTabSurfaceOpacity">0</sys:Double>
-            <sys:Double x:Key="CustomTabBorderOpacity">0</sys:Double>
+            <sys:Double x:Key="CustomTabBorderOpacity">1</sys:Double>
             <Visibility x:Key="DefaultSurfaceVisibility">Visible</Visibility>
             <Visibility x:Key="CustomSurfaceVisibility">Collapsed</Visibility>
-            <Thickness x:Key="ContentDividerThickness">1,0,0,0</Thickness>
-            <Thickness x:Key="LeftFooterBorderThickness">0,1,0,0</Thickness>
-            <Thickness x:Key="RightFooterBorderThickness">1,1,0,0</Thickness>
-            <Thickness x:Key="LeftFooterMargin">0</Thickness>
 
             <!-- Disabled Button Overrides -->
             <SolidColorBrush x:Key="{x:Static ui:ThemeKeys.ButtonBackgroundDisabledKey}" Color="#227F7F7F"/>
@@ -213,6 +226,28 @@
             <!-- Subtle Danger Text Button (e.g. Reset Program) -->
             <Style x:Key="DangerButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                 <Setter Property="Foreground" Value="{DynamicResource {x:Static ui:ThemeKeys.SystemFillColorCriticalBrushKey}}"/>
+            </Style>
+
+            <!-- Seamless Markdown FlowDocument Viewer inside Cards -->
+            <Style x:Key="SeamlessMarkdownViewerStyle" TargetType="FlowDocumentScrollViewer">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="IsToolBarVisible" Value="False"/>
+                <Setter Property="IsSelectionEnabled" Value="True"/>
+                <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+                <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+                <Setter Property="Zoom" Value="100"/>
+                <Setter Property="MinZoom" Value="100"/>
+                <Setter Property="MaxZoom" Value="100"/>
+                <Setter Property="SelectionBrush" Value="{DynamicResource {x:Static ui:ThemeKeys.AccentFillColorDefaultBrushKey}}"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            </Style>
+
+            <!-- Embedded Markdown Viewer inside Outer ScrollViewer (e.g., Announcement Cards) -->
+            <Style x:Key="EmbeddedMarkdownViewerStyle" TargetType="FlowDocumentScrollViewer" BasedOn="{StaticResource SeamlessMarkdownViewerStyle}">
+                <Setter Property="VerticalScrollBarVisibility" Value="Disabled"/>
+                <Setter Property="utils:MarkdownViewerBehavior.BubbleMouseWheel" Value="True"/>
             </Style>
 
             <!-- Seamless Readonly TextBox for Logs / Release Notes / Credits inside Cards -->
@@ -457,28 +492,19 @@
                                                       Margin="8,6,8,8"/>
                                 </Grid>
 
-                                <!-- Elevated Full-Height Content Canvas -->
+                                <!-- Seamless Full-Height Content Canvas -->
                                 <Border Grid.Column="1"
                                         Background="Transparent"
-                                        BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"
-                                        BorderThickness="{DynamicResource ContentDividerThickness}"
                                         ClipToBounds="True"
                                         SnapsToDevicePixels="True">
-                                    <Grid>
-                                        <!-- Default Win11 Layer Surface (hidden when custom background is active) -->
-                                        <Border Background="{DynamicResource {x:Static ui:ThemeKeys.LayerFillColorDefaultBrushKey}}"
-                                                Visibility="{DynamicResource DefaultSurfaceVisibility}"
-                                                IsHitTestVisible="False"/>
-
-                                        <ContentPresenter x:Name="PART_SelectedContentHost"
-                                                          Margin="0,42,0,0"
-                                                          ContentSource="SelectedContent"
-                                                          HorizontalAlignment="Stretch"
-                                                          VerticalAlignment="Stretch"
-                                                          KeyboardNavigation.TabNavigation="Local"
-                                                          KeyboardNavigation.DirectionalNavigation="Contained"
-                                                          KeyboardNavigation.TabIndex="2"/>
-                                    </Grid>
+                                    <ContentPresenter x:Name="PART_SelectedContentHost"
+                                                      Margin="0,42,0,0"
+                                                      ContentSource="SelectedContent"
+                                                      HorizontalAlignment="Stretch"
+                                                      VerticalAlignment="Stretch"
+                                                      KeyboardNavigation.TabNavigation="Local"
+                                                      KeyboardNavigation.DirectionalNavigation="Contained"
+                                                      KeyboardNavigation.TabIndex="2"/>
                                 </Border>
                             </Grid>
                         </ControlTemplate>

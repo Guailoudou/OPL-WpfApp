@@ -129,9 +129,55 @@ namespace OPL_WpfApp
             StartEasyTier(etNetText.Text);
         }
 
+        private sealed class EasyTierPeerItem
+        {
+            public EasyTierPeerItem(string address, bool isDefault)
+            {
+                Address = address;
+                IsDefault = isDefault;
+            }
+
+            public string Address { get; }
+            public bool IsDefault { get; }
+            public Visibility DefaultBadgeVisibility => IsDefault ? Visibility.Visible : Visibility.Collapsed;
+            public Visibility DeleteButtonVisibility => IsDefault ? Visibility.Collapsed : Visibility.Visible;
+            public Thickness ChipPadding => IsDefault ? new Thickness(8, 3, 6, 3) : new Thickness(8, 3, 3, 3);
+        }
+
+        private void LoadEasyTierPeers()
+        {
+            EasyTierPeersList.Items.Clear();
+            bool hadDefault = false;
+
+            EasyTierPeersList.Items.Add(new EasyTierPeerItem(settings.DefaultEasyTierPeer, isDefault: true));
+
+            if (set.settings.EasyTierPeers != null)
+            {
+                foreach (string raw in set.settings.EasyTierPeers)
+                {
+                    if (string.IsNullOrWhiteSpace(raw))
+                        continue;
+                    string peer = raw.Trim().TrimEnd('/');
+                    if (string.Equals(peer, settings.DefaultEasyTierPeer, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hadDefault = true;
+                        continue;
+                    }
+                    if (!EasyTierPeersList.Items.Cast<EasyTierPeerItem>().Any(item =>
+                        string.Equals(item.Address, peer, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        EasyTierPeersList.Items.Add(new EasyTierPeerItem(peer, isDefault: false));
+                    }
+                }
+            }
+
+            if (!hadDefault)
+                SaveEasyTierPeers();
+        }
+
         private void StartEasyTier(string networkName,bool isCreate = false)
         {
-            if (!TryNormalizeEasyTierPeers(string.Join(",", EasyTierPeersList.Items.Cast<string>()), out string peers))
+            if (!TryNormalizeEasyTierPeers(string.Join(",", EasyTierPeersList.Items.Cast<EasyTierPeerItem>().Select(i => i.Address)), out string peers))
             {
                 MessageBox.Show("请至少添加一个有效的 tcp:// 或 udp:// 节点地址。", "提示");
                 return;
@@ -149,8 +195,8 @@ namespace OPL_WpfApp
                 return;
             }
             foreach (string peer in peers.Split(','))
-                if (!EasyTierPeersList.Items.Cast<string>().Any(item => string.Equals(item, peer, StringComparison.OrdinalIgnoreCase)))
-                    EasyTierPeersList.Items.Add(peer);
+                if (!EasyTierPeersList.Items.Cast<EasyTierPeerItem>().Any(item => string.Equals(item.Address, peer, StringComparison.OrdinalIgnoreCase)))
+                    EasyTierPeersList.Items.Add(new EasyTierPeerItem(peer, isDefault: false));
             SaveEasyTierPeers();
             EasyTierPeerInput.Clear();
             EasyTierPeerInput.Focus();
@@ -158,16 +204,16 @@ namespace OPL_WpfApp
 
         private void RemoveEasyTierPeer_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is Button button && button.Tag is string peer)
+            if (sender is Button button && button.Tag is EasyTierPeerItem item && !item.IsDefault)
             {
-                EasyTierPeersList.Items.Remove(peer);
+                EasyTierPeersList.Items.Remove(item);
                 SaveEasyTierPeers();
             }
         }
 
         private void SaveEasyTierPeers()
         {
-            set.settings.EasyTierPeers = EasyTierPeersList.Items.Cast<string>().ToList();
+            set.settings.EasyTierPeers = EasyTierPeersList.Items.Cast<EasyTierPeerItem>().Select(i => i.Address).ToList();
             set.Write();
         }
 

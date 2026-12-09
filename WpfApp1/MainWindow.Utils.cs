@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -6,6 +7,8 @@ using System.Net.Http;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using iNKORE.UI.WPF.Modern.Controls;
 using OPL_WpfApp.Utils;
 using OPL_WpfApp.cs;
@@ -124,11 +127,149 @@ namespace OPL_WpfApp
 
         private void OpenGit(object sender, RoutedEventArgs e)
         {
+            OpenExternalUrl("https://github.com/Guailoudou/OPL-WpfApp");
+        }
+
+        private void OpenAfdian_Click(object sender, RoutedEventArgs e)
+        {
+            OpenExternalUrl("https://afdian.com/@guailoudou");
+        }
+
+        private void OpenCreditLink_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement element && element.Tag is string url)
+                OpenExternalUrl(url);
+        }
+
+        private static void OpenExternalUrl(string url)
+        {
             try
             {
-                Process.Start("https://github.com/Guailoudou/OPL-WpfApp");
+                if (Uri.TryCreate(url, UriKind.Absolute, out Uri uri) &&
+                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                {
+                    Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+                }
             }
             catch { }
+        }
+
+        private void OpenReleaseNotes_Click(object sender, RoutedEventArgs e)
+        {
+            OpenReleaseNotesDialog(isPostUpdate: false);
+        }
+
+        private void OpenReleaseNotesDialog(bool isPostUpdate)
+        {
+            var dialog = new minui.ReleaseNotesWindow(catalogs, isPostUpdate)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+        }
+
+        private async Task RunPostStartupChecksAsync()
+        {
+            MaybeShowPostUpdateReleaseNotes();
+            await CheckAndShowNewNotices();
+        }
+
+        private void MaybeShowPostUpdateReleaseNotes()
+        {
+            string current = AppVersion.Current;
+            string last = set.settings.LastLaunchedVersion;
+            if (string.Equals(last, current, StringComparison.Ordinal))
+                return;
+
+            Version currentParsed = AppVersion.Parsed;
+            Version lastParsed = AppVersion.ParseSemVer(last);
+            bool isUpgrade = (lastParsed != null && currentParsed > lastParsed)
+                || (string.IsNullOrEmpty(last) && App.HadExistingSettingsOnStartup);
+
+            set.settings.LastLaunchedVersion = current;
+            set.Write();
+
+            if (isUpgrade)
+                OpenReleaseNotesDialog(isPostUpdate: true);
+        }
+
+        private async void RefreshSponsors_Click(object sender, RoutedEventArgs e)
+        {
+            await LoadSponsorsAsync();
+        }
+
+        private async Task LoadSponsorsAsync()
+        {
+            if (RefreshSponsorsButton != null)
+                RefreshSponsorsButton.IsEnabled = false;
+            if (SponsorsItemsControl != null && (SponsorsItemsControl.ItemsSource == null || SponsorsItemsControl.Items.Count == 0))
+            {
+                SponsorsStatusText.Text = "正在获取赞助名单…";
+                SponsorsStatusPanel.Visibility = Visibility.Visible;
+            }
+
+            try
+            {
+                IReadOnlyList<SponsorEntry> sponsors = await catalogs.ReadSponsorsAsync();
+                if (sponsors != null && sponsors.Count > 0)
+                {
+                    var viewItems = new List<SponsorDisplayItem>(sponsors.Count);
+                    foreach (SponsorEntry entry in sponsors)
+                        viewItems.Add(SponsorDisplayItem.FromEntry(entry));
+
+                    SponsorsItemsControl.ItemsSource = viewItems;
+                    SponsorCountText.Text = $"共 {viewItems.Count} 位";
+                    SponsorCountBadge.Visibility = Visibility.Visible;
+                    SponsorsStatusPanel.Visibility = Visibility.Collapsed;
+                    Logger.Log($"[提示] 获取赞助名单成功，共 {viewItems.Count} 位支持者");
+                }
+                else
+                {
+                    SponsorsStatusText.Text = "暂时无法获取赞助名单，请检查网络后点击右上角「刷新」重试";
+                    SponsorsStatusPanel.Visibility = Visibility.Visible;
+                    SponsorCountBadge.Visibility = Visibility.Collapsed;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[错误] 获取赞助名单失败：{ex.Message}");
+                SponsorsStatusText.Text = "暂时无法获取赞助名单，请检查网络后点击右上角「刷新」重试";
+                SponsorsStatusPanel.Visibility = Visibility.Visible;
+                SponsorCountBadge.Visibility = Visibility.Collapsed;
+            }
+            finally
+            {
+                if (RefreshSponsorsButton != null)
+                    RefreshSponsorsButton.IsEnabled = true;
+            }
+        }
+
+        private sealed class SponsorDisplayItem
+        {
+            private static readonly SolidColorBrush GoldAmountFg = Freeze(Color.FromRgb(0xD9, 0x77, 0x06));
+            private static readonly SolidColorBrush NormalAmountFg = Freeze(Color.FromRgb(0x16, 0xA3, 0x4A));
+
+            public string Name { get; private set; }
+            public string DisplayAmount { get; private set; }
+            public Visibility AmountVisibility => string.IsNullOrEmpty(DisplayAmount) ? Visibility.Collapsed : Visibility.Visible;
+            public Brush AmountForeground { get; private set; }
+
+            public static SponsorDisplayItem FromEntry(SponsorEntry entry)
+            {
+                return new SponsorDisplayItem
+                {
+                    Name = entry.Name,
+                    DisplayAmount = entry.DisplayAmount,
+                    AmountForeground = entry.HasAmount && entry.Amount >= 20m ? GoldAmountFg : NormalAmountFg
+                };
+            }
+
+            private static SolidColorBrush Freeze(Color color)
+            {
+                var brush = new SolidColorBrush(color);
+                brush.Freeze();
+                return brush;
+            }
         }
 
         private void Button_help(object sender, RoutedEventArgs e)
@@ -179,15 +320,25 @@ namespace OPL_WpfApp
                 return;
 
             string msgTitle = newNotices.Count == 1
-                ? "📢 有新的公告"
-                : $"📢 有 {newNotices.Count} 条新公告";
-            string msgContent = "";
-            foreach (var item in newNotices)
+                ? "有新的公告"
+                : $"有 {newNotices.Count} 条新公告";
+            var mdBuilder = new System.Text.StringBuilder();
+            for (int i = 0; i < newNotices.Count; i++)
             {
-                msgContent += $"【{item.title}】({item.time})\n{item.content}\n\n";
+                var item = newNotices[i];
+                if (i > 0)
+                    mdBuilder.AppendLine("\n---\n");
+                mdBuilder.Append("## ").AppendLine(string.IsNullOrWhiteSpace(item.title) ? "公告" : item.title.Trim());
+                if (!string.IsNullOrWhiteSpace(item.time))
+                    mdBuilder.Append("> 发布时间：`").Append(item.time.Trim()).AppendLine("`\n");
+                mdBuilder.AppendLine(item.content ?? string.Empty);
             }
 
-            MessageBox.Show(msgContent.TrimEnd(), msgTitle);
+            var noticeDialog = new minui.NoticeDialog(msgTitle, mdBuilder.ToString().TrimEnd())
+            {
+                Owner = this
+            };
+            noticeDialog.ShowDialog();
 
             set.settings.LastNoticeTime = newNotices[newNotices.Count - 1].time;
             set.Write();

@@ -93,11 +93,13 @@ namespace userdata
         public bool qusminimize { get; set; } = true;  //是否询问最小化到托盘
         public bool CleanLogOnExit { get; set; } = false; // 退出时清理日志缓存
         public bool beta { get; set; } = false;
+        public const string DefaultEasyTierPeer = "tcp://p.gldhn.top:11010";
         [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
-        public List<string> EasyTierPeers { get; set; } = new List<string> { "tcp://p.gldhn.top:11010" };
+        public List<string> EasyTierPeers { get; set; } = new List<string> { DefaultEasyTierPeer };
         public string OpenP2pNodeId { get; set; }
         public List<ispinfo> ispinfos { get; set; } = new List<ispinfo>();
         public string LastNoticeTime { get; set; } = ""; // 上次已读公告的时间
+        public string LastLaunchedVersion { get; set; } = ""; // 上次启动时记录的程序版本号
     }
     
     public class ispinfo

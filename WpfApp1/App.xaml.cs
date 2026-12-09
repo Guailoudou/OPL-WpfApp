@@ -32,6 +32,7 @@ namespace OPL_WpfApp
     {
         
         private static Mutex mutex = new Mutex(true, "{OPL_Guailoudou}");
+        internal static bool HadExistingSettingsOnStartup { get; private set; }
         protected override void OnStartup(StartupEventArgs e)
         {
             string[] args = e.Args;
@@ -112,6 +113,9 @@ namespace OPL_WpfApp
             }
             AppDomain.CurrentDomain.AssemblyResolve += OnResolveAssembly;
             
+            string settingsFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "set.json");
+            HadExistingSettingsOnStartup = File.Exists(settingsFilePath);
+
             set set = new set();
             if (set.settings?.Color != null && set.settings?.Color != "")
             {

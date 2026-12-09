@@ -329,7 +329,26 @@ $notes = if ($haveRelease) { Read-ConfigText $releasePath "$Version.md" }
          else { Get-RequiredField $legacy.Root 'uplog' 'string' $legacy.Label }
 if ([string]::IsNullOrWhiteSpace($notes)) { throw 'Release notes must not be blank.' }
 
+function Get-ReleaseVersionList([string]$ReleaseDir, [string]$CurrentVersion, [bool]$IncludeCurrent) {
+    $versions = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if ($IncludeCurrent) { [void]$versions.Add($CurrentVersion) }
+    if (Test-Path -LiteralPath $ReleaseDir -PathType Container) {
+        $null = Test-LocalPath $ReleaseDir -Directory
+        foreach ($entry in (Get-ChildItem -LiteralPath $ReleaseDir -File -Filter '*.md' -Force)) {
+            if ($entry.Name -cmatch '\A((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\.md\z') {
+                [void]$versions.Add($Matches[1])
+            }
+        }
+    }
+    $sorted = @($versions | Sort-Object -Descending -Property {
+        $p = $_.Split('.')
+        '{0:D10}.{1:D10}.{2:D10}' -f [int]$p[0], [int]$p[1], [int]$p[2]
+    })
+    return [ordered]@{ schemaVersion = 1; versions = $sorted }
+}
+
 $outputs = [ordered]@{}
+$releasesIndexPath = Join-Path $jsonDir 'releases-v1.json'
 if ($Bootstrap) {
     if (-not $haveNodes) { $outputs[$nodesPath] = (ConvertTo-Json -InputObject $nodes -Depth 8) + "`n" }
     if (-not $havePresets) { $outputs[$presetsPath] = (ConvertTo-Json -InputObject $presets -Depth 8) + "`n" }
@@ -341,11 +360,21 @@ if ($Bootstrap) {
         uplog = $notes
     })
     if (-not [StringComparer]::Ordinal.Equals($projected, $legacy.Text)) { $outputs[$legacyPath] = $projected }
+
+    $releaseIndex = Get-ReleaseVersionList $releaseDir $Version $true
+    $releaseIndexJson = (ConvertTo-Json -InputObject $releaseIndex -Depth 4) + "`n"
+    $existingIndex = if (Test-LocalPath $releasesIndexPath -Optional) { Read-ConfigText $releasesIndexPath 'releases-v1.json' } else { $null }
+    if (-not [StringComparer]::Ordinal.Equals($releaseIndexJson, $existingIndex)) {
+        $outputs[$releasesIndexPath] = $releaseIndexJson
+    }
 }
 
 # Validate/encode all planned content before making any filesystem changes.
 foreach ($entry in $outputs.GetEnumerator()) { $null = $utf8.GetByteCount($entry.Value) }
 foreach ($entry in $outputs.GetEnumerator()) {
-    $action = if ($Bootstrap) { 'Create split asset' } else { 'Regenerate legacy preset' }
-    if ($PSCmdlet.ShouldProcess($entry.Key, $action)) { Write-LocalFile $entry.Key $entry.Value (-not $Bootstrap) }
+    $action = if ($Bootstrap) { 'Create split asset' } else { 'Regenerate remote config asset' }
+    if ($PSCmdlet.ShouldProcess($entry.Key, $action)) {
+        $replace = (-not $Bootstrap) -and (Test-LocalPath $entry.Key -Optional)
+        Write-LocalFile $entry.Key $entry.Value $replace
+    }
 }

@@ -279,6 +279,7 @@
       <SubType>Designer</SubType>
     </ApplicationDefinition>
     <Compile Include="Utils\Logger.cs" />
+    <Compile Include="Utils\MarkdownRenderer.cs" />
     <Compile Include="Utils\WindowHelper.cs" />
     <Compile Include="Controls\TunnelListItem.xaml.cs">
       <DependentUpon>TunnelListItem.xaml</DependentUpon>
@@ -320,6 +321,12 @@
     </Compile>
     <Compile Include="minui\preset.xaml.cs">
       <DependentUpon>preset.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="minui\NoticeDialog.xaml.cs">
+      <DependentUpon>NoticeDialog.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="minui\ReleaseNotesWindow.xaml.cs">
+      <DependentUpon>ReleaseNotesWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="cs\UserData.cs" />
     <Page Include="AppColors.xaml">
@@ -376,6 +383,14 @@
     <Compile Include="MainWindow.Utils.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Page Include="minui\NoticeDialog.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="minui\ReleaseNotesWindow.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="minui\Mult.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
