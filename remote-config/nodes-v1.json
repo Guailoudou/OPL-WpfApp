@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "defaultNodeId": "api.openp2p.cn",
+  "nodes": [
+    {
+      "id": "api.openp2p.cn",
+      "name": "主节点",
+      "host": "api.openp2p.cn",
+      "token": "11602319472897248650",
+      "core": "current"
+    },
+    {
+      "id": "p.gldhn.top",
+      "name": "备用节点2",
+      "host": "p.gldhn.top",
+      "token": "7646326351251388417",
+      "core": "legacy"
+    }
+  ]
+}
