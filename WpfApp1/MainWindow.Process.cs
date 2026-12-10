@@ -20,6 +20,7 @@ namespace OPL_WpfApp
     {
         private const int MaxAutoRestartAttempts = 3;
         private const int DefaultErrorDisplaySeconds = 10;
+        private const int ConnectTimeoutReminderSeconds = 15;
 
         public static List<UdpClientKeepAlive> udps = new List<UdpClientKeepAlive>();
 
@@ -29,6 +30,8 @@ namespace OPL_WpfApp
         private Process process;
         private Task legacyCoreDownload;
         private CancellationTokenSource _restartCts;
+        private CancellationTokenSource _connectWatchdogCts;
+        private bool _nodeFailHintLoggedForCurrentRun;
         private DispatcherTimer _globalErrorTimer;
         private bool _isGlobalErrorPersistent;
         private string _globalErrorPeerId;
@@ -108,8 +111,10 @@ namespace OPL_WpfApp
             fstert.Fill = StatusConnectingBrush;
             ServiceStatusText.Text = "正在连接";
             fsterto = false;
+            _nodeFailHintLoggedForCurrentRun = false;
             ClearGlobalError();
             on = true;
+            StartConnectTimeoutWatchdog(Interlocked.Read(ref _processGeneration));
             Relist();
         }
 
@@ -274,6 +279,7 @@ namespace OPL_WpfApp
 
         private void Stop()
         {
+            CancelConnectTimeoutWatchdog();
             StopAllKeepAlives();
             Multicast.Stop();
 
@@ -336,6 +342,56 @@ namespace OPL_WpfApp
                 try { old.Cancel(); } catch { }
                 try { old.Dispose(); } catch { }
             }
+        }
+
+        private void StartConnectTimeoutWatchdog(long generation)
+        {
+            CancelConnectTimeoutWatchdog();
+            var cts = new CancellationTokenSource();
+            _connectWatchdogCts = cts;
+            _ = WatchNodeConnectTimeoutAsync(generation, cts.Token);
+        }
+
+        private void CancelConnectTimeoutWatchdog()
+        {
+            CancellationTokenSource old = Interlocked.Exchange(ref _connectWatchdogCts, null);
+            if (old != null)
+            {
+                try { old.Cancel(); } catch { }
+                try { old.Dispose(); } catch { }
+            }
+        }
+
+        private async Task WatchNodeConnectTimeoutAsync(long generation, CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(ConnectTimeoutReminderSeconds), token);
+                if (token.IsCancellationRequested)
+                    return;
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested ||
+                        generation != Interlocked.Read(ref _processGeneration) ||
+                        !on || fsterto)
+                        return;
+
+                    NotifyBackupNodeHint("连接节点超时，可前往「设置」切换备用节点临时使用",
+                        "[提示] 连接当前节点超时，若持续无法连接，可前往「设置 -> 连接节点」切换备用节点临时使用。");
+                });
+            }
+            catch (TaskCanceledException) { }
+        }
+
+        private void NotifyBackupNodeHint(string bannerMessage, string logMessage)
+        {
+            if (!_nodeFailHintLoggedForCurrentRun)
+            {
+                _nodeFailHintLoggedForCurrentRun = true;
+                Logger.Log(logMessage);
+            }
+            ShowGlobalError(bannerMessage, durationSeconds: 0);
         }
 
         private async Task RestartAfterDelayAsync(int delayMs, CancellationToken token)
@@ -482,6 +538,8 @@ namespace OPL_WpfApp
                 switch (ev.Kind)
                 {
                     case OpenP2pLogEventKind.ServiceOnline:
+                        CancelConnectTimeoutWatchdog();
+                        _nodeFailHintLoggedForCurrentRun = false;
                         Logger.Log("[提示] 程序启动完毕，请耐心等待隧道连接");
                         fstert.Fill = StatusConnectedBrush;
                         ServiceStatusText.Text = "服务已连接";
@@ -492,11 +550,11 @@ namespace OPL_WpfApp
                         break;
 
                     case OpenP2pLogEventKind.ServiceOffline:
-                        Logger.Log("[提示] 程序离线，请检查你的网络设置或查看网络连接是否正常");
+                        Logger.Log("[提示] 与节点的连接已中断，请检查网络连接；如长时间无法恢复，可前往「设置 -> 连接节点」切换备用节点临时使用");
                         fstert.Fill = StatusConnectingBrush;
                         ServiceStatusText.Text = "连接已中断";
                         fsterto = false;
-                        ShowGlobalError("服务连接已中断，请检查网络设置");
+                        ShowGlobalError("节点连接已中断，可前往「设置」切换备用节点临时使用");
                         break;
 
                     case OpenP2pLogEventKind.TunnelListeningStarted:
@@ -526,13 +584,22 @@ namespace OPL_WpfApp
                         break;
 
                     case OpenP2pLogEventKind.LoginError:
-                        Logger.Log("[错误] 请检查是否连接网络，或是程序是否拥有网络访问权限！");
+                        Logger.Log("[错误] 连接节点失败！请检查网络连接或防火墙权限，也可前往「设置 -> 连接节点」切换备用节点临时使用");
                         StopOpenP2pProcess(intentional: true);
-                        ShowGlobalError("登录节点失败，请检查网络连接或防火墙权限");
+                        ShowGlobalError("连接节点失败，可前往「设置」切换备用节点临时使用");
                         ShowAlertAsync(
-                            "登录 OpenP2P 节点失败，连接已停止。\r\n请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。",
-                            "登录失败",
+                            "连接 OpenP2P 节点失败，连接已停止。\r\n请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。\r\n也可以前往「设置 -> 连接节点」切换备用节点临时使用。",
+                            "节点连接失败",
                             MessageBoxImage.Error);
+                        break;
+
+                    case OpenP2pLogEventKind.NodeConnectFailed:
+                        if (!fsterto)
+                        {
+                            NotifyBackupNodeHint(
+                                "连接节点失败，可前往「设置」切换备用节点临时使用",
+                                "[警告] 连接当前节点失败，正在重试；若持续无法连接，可前往「设置 -> 连接节点」切换备用节点临时使用。");
+                        }
                         break;
 
                     case OpenP2pLogEventKind.PortConflict:
@@ -540,8 +607,8 @@ namespace OPL_WpfApp
                         break;
 
                     case OpenP2pLogEventKind.DnsError:
-                        Logger.Log("[错误] 请检查 DNS 是否正确，是否连接网络，或是程序是否拥有网络访问权限！");
-                        ShowGlobalError("DNS 解析失败，请检查网络或 DNS 设置");
+                        Logger.Log("[错误] 节点域名 DNS 解析失败！请检查 DNS 或网络连接，也可前往「设置 -> 连接节点」切换备用节点临时使用");
+                        ShowGlobalError("DNS 解析失败，可前往「设置」切换备用节点临时使用");
                         break;
 
                     case OpenP2pLogEventKind.PeerOfflineAutoReconnect:
