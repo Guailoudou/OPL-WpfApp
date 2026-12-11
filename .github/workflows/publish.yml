@@ -330,6 +330,60 @@ jobs:
           git -C urlfile-repo push origin main
           if ($LASTEXITCODE -ne 0) { throw "Failed to push changes to urlfile." }
 
+      - name: Create or update GitHub Release
+        if: needs.check.outputs.app_update == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
+          APP_ZIP: ${{ needs.check.outputs.app_zip }}
+          APP_ZIP_MD5: ${{ steps.app_package.outputs.md5 }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          $tag = "v$env:APP_VERSION"
+          $title = "OpenP2P Launcher v$env:APP_VERSION"
+          $exePath = "WpfApp1\bin\Release\OPL_WpfApp.exe"
+          $appZip = $env:APP_ZIP
+
+          $notesSource = "remote-config\releases\$env:APP_VERSION.md"
+          if (-not (Test-Path $notesSource)) {
+            $notesSource = "urlfile-repo\file\releases\$env:APP_VERSION.md"
+          }
+          $notesBody = if (Test-Path $notesSource) {
+            (Get-Content $notesSource -Raw -Encoding UTF8).Trim()
+          } else {
+            "# OpenP2P Launcher v$env:APP_VERSION"
+          }
+
+          $zipSha256 = (Get-FileHash $appZip -Algorithm SHA256).Hash.ToLower()
+          $exeSha256 = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
+          $exeMd5 = (Get-FileHash $exePath -Algorithm MD5).Hash.ToLower()
+
+          $releaseNotesFile = Join-Path $env:RUNNER_TEMP "release-notes-$env:APP_VERSION.md"
+          $lines = @(
+            $notesBody
+            ""
+            "## 校验信息"
+            "- ``$appZip``"
+            "  - MD5: ``$env:APP_ZIP_MD5``"
+            "  - SHA256: ``$zipSha256``"
+            "- ``OPL_WpfApp.exe``"
+            "  - MD5: ``$exeMd5``"
+            "  - SHA256: ``$exeSha256``"
+          )
+          Set-Content -Path $releaseNotesFile -Value ($lines -join "`n") -Encoding UTF8 -NoNewline
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title $title --notes-file $releaseNotesFile
+            if ($LASTEXITCODE -ne 0) { throw "Failed to update GitHub Release $tag." }
+            gh release upload $tag $appZip $exePath --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to upload assets to GitHub Release $tag." }
+          } else {
+            gh release create $tag $appZip $exePath --target $env:TARGET_SHA --title $title --notes-file $releaseNotesFile
+            if ($LASTEXITCODE -ne 0) { throw "Failed to create GitHub Release $tag." }
+          }
+
       - name: Check bootstrapped remote config sync-back
         id: sync_back
         shell: pwsh
