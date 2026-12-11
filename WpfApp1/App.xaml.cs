@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Security.Policy;
 using System.Security.Principal;
@@ -35,6 +36,7 @@ namespace OPL_WpfApp
         internal static bool HadExistingSettingsOnStartup { get; private set; }
         protected override void OnStartup(StartupEventArgs e)
         {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             string[] args = e.Args;
             if (args.Length == 3 && args[0] == "/service")
             {

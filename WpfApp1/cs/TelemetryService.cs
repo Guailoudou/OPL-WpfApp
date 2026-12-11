@@ -1,0 +1,338 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+
+namespace userdata
+{
+    /// <summary>
+    /// 简易匿名遥测与连接成功率计数服务：
+    /// 1. 定期上报在线心跳（用于后台统计分时段在线数、DAU/3日/7日/月活）
+    /// 2. 按节点区分连接成功率：每次启动存活超过 10s 记一次有效尝试，连接成功则该节点成功次数 +1（按 runId 幂等）
+    /// 所有上报均为后台静默异步执行，失败不影响主程序任何功能。
+    /// </summary>
+    internal sealed class TelemetryService
+    {
+        public static TelemetryService Instance { get; } = new TelemetryService();
+
+        /// <summary>
+        /// 统计后台地址；部署好 opl-stats 后可在此处或 bin\stats_url.txt 中配置。
+        /// </summary>
+        public const string DefaultBaseUrl = "https://stats.gldhn.top";
+
+        /// <summary>
+        /// 可选上报校验密钥（对应服务端 OPL_STATS_INGEST_KEY，留空则不启用校验）。
+        /// </summary>
+        public const string DefaultIngestKey = "";
+
+        public const int MinValidRunSeconds = 10;
+        private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(2);
+
+        private static readonly HttpClient Client = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(5)
+        };
+
+        private readonly object _lock = new object();
+        private Func<string> _uidProvider;
+        private Func<string> _nodeProvider;
+        private Timer _heartbeatTimer;
+        private bool _presenceStarted;
+        private string _resolvedBaseUrl;
+
+        // 当前运行会话的连接计数状态
+        private string _runId;
+        private string _runNodeId;
+        private string _runNodeName;
+        private string _runCore;
+        private bool _runHasTunnels;
+        private DateTime _runStartedUtc;
+        private bool _runAttemptReported;
+        private bool _runSucceeded;
+        private bool _runSuccessReported;
+        private string _runConnectMode;
+        private CancellationTokenSource _runDelayCts;
+
+        private TelemetryService() { }
+
+        public string ResolveBaseUrl()
+        {
+            if (_resolvedBaseUrl != null)
+                return _resolvedBaseUrl;
+
+            string url = DefaultBaseUrl;
+            try
+            {
+                string overridePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "stats_url.txt");
+                if (File.Exists(overridePath))
+                {
+                    string custom = File.ReadAllText(overridePath, Encoding.UTF8).Trim();
+                    if (!string.IsNullOrWhiteSpace(custom) &&
+                        (custom.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                         custom.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        url = custom;
+                    }
+                }
+            }
+            catch { }
+
+            _resolvedBaseUrl = (url ?? string.Empty).Trim().TrimEnd('/');
+            return _resolvedBaseUrl;
+        }
+
+        public static string ComputeClientId(string rawUid)
+        {
+            string source = string.IsNullOrWhiteSpace(rawUid) ? Environment.MachineName : rawUid.Trim();
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes("opl-client:" + source));
+                var sb = new StringBuilder(16);
+                for (int i = 0; i < 8; i++)
+                    sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        private string GetClientId()
+        {
+            try
+            {
+                string uid = _uidProvider != null ? _uidProvider() : null;
+                return ComputeClientId(uid);
+            }
+            catch
+            {
+                return ComputeClientId(null);
+            }
+        }
+
+        public void StartPresence(Func<string> uidProvider, Func<string> nodeProvider)
+        {
+            lock (_lock)
+            {
+                _uidProvider = uidProvider;
+                _nodeProvider = nodeProvider;
+                if (_presenceStarted)
+                    return;
+                _presenceStarted = true;
+                _heartbeatTimer = new Timer(_ => SendHeartbeatAsync(), null, TimeSpan.FromSeconds(2), HeartbeatInterval);
+            }
+        }
+
+        public void SendOfflineBestEffort()
+        {
+            EndConnectionRun();
+            Timer timerToDispose;
+            lock (_lock)
+            {
+                timerToDispose = _heartbeatTimer;
+                _heartbeatTimer = null;
+                _presenceStarted = false;
+            }
+            try { timerToDispose?.Dispose(); } catch { }
+
+            string baseUrl = ResolveBaseUrl();
+            if (string.IsNullOrEmpty(baseUrl))
+                return;
+
+            try
+            {
+                var payload = new { clientId = GetClientId() };
+                Task task = PostJsonAsync(baseUrl + "/api/v1/telemetry/offline", payload, timeoutMs: 1000);
+                task.Wait(1000);
+            }
+            catch { }
+        }
+
+        private void SendHeartbeatAsync()
+        {
+            string baseUrl = ResolveBaseUrl();
+            if (string.IsNullOrEmpty(baseUrl))
+                return;
+
+            string nodeId = string.Empty;
+            try { nodeId = _nodeProvider != null ? (_nodeProvider() ?? string.Empty) : string.Empty; } catch { }
+
+            var payload = new
+            {
+                clientId = GetClientId(),
+                appVersion = AppVersion.Current,
+                nodeId,
+                os = Environment.Is64BitOperatingSystem ? "windows-x64" : "windows-x86"
+            };
+            _ = PostJsonAsync(baseUrl + "/api/v1/telemetry/heartbeat", payload, timeoutMs: 5000);
+        }
+
+        /// <summary>
+        /// 每次点击启动核心后调用。超过 10 秒仍处于运行状态时自动上报为一次有效尝试。
+        /// </summary>
+        public void BeginConnectionRun(string nodeId, string nodeName, string coreName, bool hasEnabledTunnels)
+        {
+            CancellationToken token;
+            string runId;
+
+            lock (_lock)
+            {
+                CancelRunTimerLocked();
+
+                runId = Guid.NewGuid().ToString("N");
+                _runId = runId;
+                _runNodeId = string.IsNullOrWhiteSpace(nodeId) ? "custom" : nodeId.Trim();
+                _runNodeName = string.IsNullOrWhiteSpace(nodeName) ? _runNodeId : nodeName.Trim();
+                _runCore = string.IsNullOrWhiteSpace(coreName) ? "openp2p" : coreName.Trim();
+                _runHasTunnels = hasEnabledTunnels;
+                _runStartedUtc = DateTime.UtcNow;
+                _runAttemptReported = false;
+                _runSucceeded = false;
+                _runSuccessReported = false;
+                _runConnectMode = string.Empty;
+                _runDelayCts = new CancellationTokenSource();
+                token = _runDelayCts.Token;
+            }
+
+            _ = WaitAndReportAttemptAsync(runId, token);
+        }
+
+        /// <summary>
+        /// 当本次运行建立连接成功时调用：
+        /// - 若运行未满 10s，仅标记成功状态，待满 10s 后一并上报；
+        /// - 若已满 10s 且尚未上报成功，立即以同一 runId 幂等补报成功次数 +1。
+        /// </summary>
+        public void MarkCurrentRunSucceeded(string connectMode = null, bool isTunnelEvent = false)
+        {
+            object payloadToSend = null;
+
+            lock (_lock)
+            {
+                if (string.IsNullOrEmpty(_runId))
+                    return;
+
+                // 有启用隧道时，只以真实隧道连通作为成功；无启用隧道（房主模式）时以节点上线作为成功
+                if (_runHasTunnels && !isTunnelEvent)
+                    return;
+
+                if (!string.IsNullOrWhiteSpace(connectMode))
+                    _runConnectMode = connectMode.Trim().ToLowerInvariant();
+                else if (!_runHasTunnels && string.IsNullOrEmpty(_runConnectMode))
+                    _runConnectMode = "host";
+
+                _runSucceeded = true;
+
+                if (_runAttemptReported && !_runSuccessReported)
+                {
+                    _runSuccessReported = true;
+                    payloadToSend = BuildConnectPayloadLocked();
+                }
+            }
+
+            if (payloadToSend != null)
+            {
+                string baseUrl = ResolveBaseUrl();
+                if (!string.IsNullOrEmpty(baseUrl))
+                    _ = PostJsonAsync(baseUrl + "/api/v1/telemetry/connect", payloadToSend, timeoutMs: 5000);
+            }
+        }
+
+        public void EndConnectionRun()
+        {
+            lock (_lock)
+            {
+                CancelRunTimerLocked();
+                _runId = null;
+                _runAttemptReported = false;
+                _runSucceeded = false;
+                _runSuccessReported = false;
+            }
+        }
+
+        private async Task WaitAndReportAttemptAsync(string expectedRunId, CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(MinValidRunSeconds), token).ConfigureAwait(false);
+                if (token.IsCancellationRequested)
+                    return;
+
+                object payloadToSend = null;
+                lock (_lock)
+                {
+                    if (token.IsCancellationRequested ||
+                        !string.Equals(_runId, expectedRunId, StringComparison.Ordinal) ||
+                        _runAttemptReported)
+                    {
+                        return;
+                    }
+
+                    _runAttemptReported = true;
+                    if (_runSucceeded)
+                        _runSuccessReported = true;
+                    payloadToSend = BuildConnectPayloadLocked();
+                }
+
+                if (payloadToSend != null)
+                {
+                    string baseUrl = ResolveBaseUrl();
+                    if (!string.IsNullOrEmpty(baseUrl))
+                        await PostJsonAsync(baseUrl + "/api/v1/telemetry/connect", payloadToSend, timeoutMs: 5000).ConfigureAwait(false);
+                }
+            }
+            catch (TaskCanceledException) { }
+            catch { }
+        }
+
+        private object BuildConnectPayloadLocked()
+        {
+            int duration = Math.Max(MinValidRunSeconds, (int)(DateTime.UtcNow - _runStartedUtc).TotalSeconds);
+            return new
+            {
+                clientId = GetClientId(),
+                runId = _runId,
+                nodeId = _runNodeId,
+                nodeName = _runNodeName,
+                core = _runCore,
+                appVersion = AppVersion.Current,
+                runType = _runHasTunnels ? "tunnel" : "host",
+                succeeded = _runSucceeded,
+                connectMode = _runConnectMode ?? string.Empty,
+                durationSec = duration
+            };
+        }
+
+        private void CancelRunTimerLocked()
+        {
+            if (_runDelayCts != null)
+            {
+                try { _runDelayCts.Cancel(); } catch { }
+                try { _runDelayCts.Dispose(); } catch { }
+                _runDelayCts = null;
+            }
+        }
+
+        private static async Task PostJsonAsync(string url, object payload, int timeoutMs)
+        {
+            try
+            {
+                string jsonText = JsonConvert.SerializeObject(payload);
+                using (var cts = new CancellationTokenSource(timeoutMs))
+                using (var request = new HttpRequestMessage(HttpMethod.Post, url))
+                {
+                    if (!string.IsNullOrEmpty(DefaultIngestKey))
+                        request.Headers.TryAddWithoutValidation("X-OPL-Key", DefaultIngestKey);
+                    request.Content = new StringContent(jsonText, Encoding.UTF8, "application/json");
+                    using (await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false))
+                    {
+                    }
+                }
+            }
+            catch
+            {
+                // 静默忽略遥测网络异常，避免干扰主流程
+            }
+        }
+    }
+}

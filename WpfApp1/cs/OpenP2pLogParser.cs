@@ -12,6 +12,7 @@ namespace OPL_WpfApp.Utils
         TunnelListeningStarted,
         TunnelListeningEnded,
         LoginError,
+        NodeConnectFailed,
         PortConflict,
         DnsError,
         PeerOfflineAutoReconnect,
@@ -132,6 +133,8 @@ namespace OPL_WpfApp.Utils
 
             if (line.IndexOf("ERROR P2PNetwork login error", StringComparison.Ordinal) >= 0)
                 events.Add(new OpenP2pLogEvent(OpenP2pLogEventKind.LoginError));
+            else if (IsNodeConnectFailureLine(line))
+                events.Add(new OpenP2pLogEvent(OpenP2pLogEventKind.NodeConnectFailed));
 
             if (line.IndexOf("Only one usage of each socket address", StringComparison.OrdinalIgnoreCase) >= 0)
                 events.Add(ParsePortConflict(line));
@@ -243,6 +246,32 @@ namespace OPL_WpfApp.Utils
             }
 
             return null;
+        }
+
+        private static bool IsNodeConnectFailureLine(string line)
+        {
+            bool isErrorLine = line.IndexOf("ERROR", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isErrorLine)
+                return false;
+
+            if (line.IndexOf("P2PNetwork", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                (line.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 line.IndexOf("fail", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 line.IndexOf("timeout", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                return true;
+            }
+
+            if (line.IndexOf("websocket", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                (line.IndexOf("bad handshake", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 line.IndexOf("i/o timeout", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 line.IndexOf("connectex", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 line.IndexOf("connection refused", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                return true;
+            }
+
+            return false;
         }
 
         private static bool IsIgnoredPeerToken(string token)
