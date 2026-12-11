@@ -149,6 +149,7 @@ namespace userdata
     {
         public const string CurrentCore = "current";
         public const string LegacyCore = "legacy";
+        public const string FastP2pCore = "fastp2p";
         public const string CurrentExecutable = "openp2p.exe";
         public const string LegacyExecutable = "openp2p21.exe";
 
@@ -164,6 +165,9 @@ namespace userdata
 
         [JsonIgnore]
         public bool UsesLegacyCore => Core == LegacyCore;
+
+        [JsonIgnore]
+        public bool UsesFastP2pCore => Core == FastP2pCore;
     }
 
     internal sealed class NodeTokenConverter : JsonConverter

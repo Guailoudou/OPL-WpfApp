@@ -295,11 +295,24 @@ namespace OPL_WpfApp
             string configuredHost = sjson.config.Network.ServerHost;
             bool allowDefault = !on && (string.IsNullOrEmpty(configuredHost) ||
                 string.Equals(configuredHost.TrimEnd('.'), json.DefaultServerHost, StringComparison.OrdinalIgnoreCase));
-            var selected = catalog.Select(preferred, configuredHost, allowDefault);
+
+            var displayNodes = new List<OpenP2pNode>(catalog.Nodes);
+            OpenP2pNode fastP2pNode = null;
+            if (FastP2pSupport.IsSupportedPlatform &&
+                !displayNodes.Any(n => string.Equals(n.Id, FastP2pSupport.NodeId, StringComparison.OrdinalIgnoreCase)))
+            {
+                fastP2pNode = FastP2pSupport.CreateExperimentalNode();
+                displayNodes.Add(fastP2pNode);
+            }
+
+            OpenP2pNode selected = string.Equals(preferred, FastP2pSupport.NodeId, StringComparison.OrdinalIgnoreCase) && fastP2pNode != null
+                ? fastP2pNode
+                : catalog.Select(preferred, configuredHost, allowDefault);
+
             applyingNodeCatalog = true;
             try
             {
-                ServersCombo.ItemsSource = catalog.Nodes;
+                ServersCombo.ItemsSource = displayNodes;
                 ServersCombo.SelectedItem = selected;
             }
             finally
@@ -307,9 +320,20 @@ namespace OPL_WpfApp
                 applyingNodeCatalog = false;
             }
 
-            NodesStatusText.Text = selected != null ? "" :
-                !string.IsNullOrEmpty(preferred) ? "此前选择的节点已不在推荐列表中。现有连接不受影响；下次启动前请重新选择。" :
-                "未选择推荐节点；可继续使用本地配置。";
+            NodesStatusText.Text = GetNodeSelectionStatusText(selected, preferred);
+        }
+
+        private static string GetNodeSelectionStatusText(OpenP2pNode selected, string preferred)
+        {
+            if (selected != null)
+            {
+                if (selected.UsesFastP2pCore)
+                    return "实验节点：启动时将自动把隧道配置转化为 FastP2P 格式，联机双方均须选择此节点。";
+                return "";
+            }
+            return !string.IsNullOrEmpty(preferred)
+                ? "此前选择的节点已不在推荐列表中。现有连接不受影响；下次启动前请重新选择。"
+                : "未选择推荐节点；可继续使用本地配置。";
         }
 
         private void ServersCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -318,7 +342,7 @@ namespace OPL_WpfApp
                 return;
 
             set.settings.OpenP2pNodeId = selected.Id;
-            NodesStatusText.Text = "";
+            NodesStatusText.Text = GetNodeSelectionStatusText(selected, selected.Id);
             try
             {
                 set.Write();

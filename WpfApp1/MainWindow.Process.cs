@@ -29,6 +29,10 @@ namespace OPL_WpfApp
 
         private Process process;
         private Task legacyCoreDownload;
+        private Task fastP2pCoreDownload;
+        private bool _activeCoreIsFastP2p;
+        private List<userdata.App> _activeFastP2pApps;
+        private string _lastOpenP2pConnectMode;
         private CancellationTokenSource _restartCts;
         private CancellationTokenSource _connectWatchdogCts;
         private bool _nodeFailHintLoggedForCurrentRun;
@@ -91,23 +95,48 @@ namespace OPL_WpfApp
             if (executable == null)
                 return;
 
+            bool isFastP2p = node != null && node.UsesFastP2pCore;
+            string processArguments = null;
+            List<userdata.App> convertedFastP2pApps = null;
+
             try
             {
-                if (node != null)
+                if (isFastP2p)
+                {
+                    ulong fpToken = FastP2pSupport.ResolveToken();
+                    string fpConfigPath = FastP2pSupport.ConvertAndWriteConfig(sjson.config, fpToken, out convertedFastP2pApps);
+                    processArguments = FastP2pSupport.BuildRunArguments(fpConfigPath);
+                }
+                else if (node != null)
+                {
                     sjson.SetServer(node);
+                }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
                 Logger.Log("[错误] 无法写入节点配置：" + ex.Message);
                 return;
             }
 
-            if (!Open(executable))
+            _activeFastP2pApps = convertedFastP2pApps;
+            _lastOpenP2pConnectMode = null;
+
+            if (!Open(executable, processArguments, isFastP2p))
                 return;
+
+            bool hasEnabledTunnels = isFastP2p
+                ? (convertedFastP2pApps != null && convertedFastP2pApps.Count > 0)
+                : (sjson?.config?.Apps != null && sjson.config.Apps.Exists(a => a != null && a.Enabled != 0));
+            string statNodeId = node?.Id ?? sjson?.config?.Network?.ServerHost ?? "custom";
+            string statNodeName = node?.Name ?? statNodeId;
+            string statCore = isFastP2p ? "fastp2p" : (node?.UsesLegacyCore == true ? "openp2p-legacy" : "openp2p");
+            TelemetryService.Instance.BeginConnectionRun(statNodeId, statNodeName, statCore, hasEnabledTunnels);
 
             lastStartedNodeId = node?.Id;
             openbutton.Content = "关闭";
-            Logger.Log("-----------------------程序已开始运行请耐心等待隧道连接----------------------------", "提示");
+            Logger.Log(isFastP2p
+                ? "-----------------------FastP2P 实验核心已开始运行，请耐心等待隧道连接-----------------"
+                : "-----------------------程序已开始运行请耐心等待隧道连接----------------------------", "提示");
             fstert.Fill = StatusConnectingBrush;
             ServiceStatusText.Text = "正在连接";
             fsterto = false;
@@ -123,6 +152,26 @@ namespace OPL_WpfApp
             if (node == null && !string.IsNullOrEmpty(PreferredNodeId))
             {
                 MessageBox.Show("无法使用此前选择的节点，请在设置中刷新或重新选择。", "连接节点");
+                return null;
+            }
+
+            if (node != null && node.UsesFastP2pCore)
+            {
+                if (!FastP2pSupport.IsSupportedPlatform)
+                {
+                    MessageBox.Show("FastP2P 实验节点仅支持 64 位 Windows 系统。", "提示");
+                    return null;
+                }
+                if (FastP2pSupport.ResolveToken() == 0UL)
+                {
+                    MessageBox.Show("FastP2P 实验节点尚未配置统一测试 Token，请等待更新或联系开发者。", "提示");
+                    return null;
+                }
+                if (File.Exists(FastP2pSupport.ExecutablePath))
+                    return FastP2pSupport.ExecutableName;
+
+                fastP2pCoreDownload = FastP2pSupport.StartDownloadIfNeeded(fastP2pCoreDownload);
+                MessageBox.Show("缺少 FastP2P 实验核心，已开始自动下载，请等待下载完成后重试。", "提示");
                 return null;
             }
 
@@ -150,14 +199,16 @@ namespace OPL_WpfApp
             return null;
         }
 
-        private bool Open(string executable)
+        private bool Open(string executable, string arguments = null, bool isFastP2p = false)
         {
             long generation = Interlocked.Increment(ref _processGeneration);
             _stoppingProcess = false;
+            _activeCoreIsFastP2p = isFastP2p;
 
             var startInfo = new ProcessStartInfo
             {
                 FileName = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", executable),
+                Arguments = arguments ?? string.Empty,
                 RedirectStandardOutput = true,
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8,
@@ -179,9 +230,29 @@ namespace OPL_WpfApp
                 if (generation != Interlocked.Read(ref _processGeneration))
                     return;
 
-                Logger.AppendUiLine(e.Data);
+                IReadOnlyList<OpenP2pLogEvent> events;
+                if (isFastP2p)
+                {
+                    events = FastP2pSupport.ParseOutputLine(
+                        e.Data,
+                        _activeFastP2pApps,
+                        out string formattedLine,
+                        out bool fpConnected,
+                        out string fpMode);
+                    Logger.AppendUiLine(formattedLine);
+                    if (fpConnected)
+                        TelemetryService.Instance.MarkCurrentRunSucceeded(fpMode, isTunnelEvent: true);
+                }
+                else
+                {
+                    Logger.AppendUiLine(e.Data);
+                    if (e.Data.IndexOf("buildDirectTunnel ok.", StringComparison.Ordinal) >= 0)
+                        _lastOpenP2pConnectMode = "direct";
+                    else if (e.Data.IndexOf("buildRelayTunnel", StringComparison.Ordinal) >= 0)
+                        _lastOpenP2pConnectMode = "relay";
+                    events = OpenP2pLogParser.ParseLine(e.Data);
+                }
 
-                IReadOnlyList<OpenP2pLogEvent> events = OpenP2pLogParser.ParseLine(e.Data);
                 if (events.Count == 0)
                     return;
 
@@ -280,12 +351,16 @@ namespace OPL_WpfApp
         private void Stop()
         {
             CancelConnectTimeoutWatchdog();
+            TelemetryService.Instance.EndConnectionRun();
             StopAllKeepAlives();
             Multicast.Stop();
 
             bool wasRunning = on || process != null;
             process = null;
             fsterto = false;
+            _activeCoreIsFastP2p = false;
+            _activeFastP2pApps = null;
+            _lastOpenP2pConnectMode = null;
 
             openbutton.Content = "启动";
             fstert.Fill = StatusIdleBrush;
@@ -547,6 +622,7 @@ namespace OPL_WpfApp
                         fsterton = 0;
                         _autoRestartAttempts = 0;
                         ClearGlobalError();
+                        TelemetryService.Instance.MarkCurrentRunSucceeded("host", isTunnelEvent: false);
                         break;
 
                     case OpenP2pLogEventKind.ServiceOffline:
@@ -563,6 +639,7 @@ namespace OPL_WpfApp
                         ClearTunnelErrorByKey(ev.StateKey);
                         ClearPersistentGlobalError();
                         UpdateTunnelStatus(ev.StateKey);
+                        TelemetryService.Instance.MarkCurrentRunSucceeded(_lastOpenP2pConnectMode, isTunnelEvent: true);
                         if (string.Equals(ev.Protocol, "tcp", StringComparison.OrdinalIgnoreCase))
                         {
                             StartTcpKeepAlive(ev.StateKey, ev.Port);
