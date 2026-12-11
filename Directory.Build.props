@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <!-- 唯一版本号来源（SemVer: MAJOR.MINOR.PATCH），发版时仅需修改此处 -->
-    <AppVersion>1.0.8</AppVersion>
+    <AppVersion>1.0.9</AppVersion>
   </PropertyGroup>
 </Project>

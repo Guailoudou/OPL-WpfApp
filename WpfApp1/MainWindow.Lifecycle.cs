@@ -94,6 +94,7 @@ namespace OPL_WpfApp
 
         protected override void OnClosed(EventArgs e)
         {
+            _isWindowClosing = true;
             ClearGlobalError();
             StopOpenP2pProcess(intentional: true);
             TelemetryService.Instance.SendOfflineBestEffort();

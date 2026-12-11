@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.NetworkInformation;
 using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -367,6 +368,90 @@ namespace userdata
                 return true;
             }
 
+            return false;
+        }
+
+        public static bool IsHeartbeatLine(string rawLine)
+        {
+            return !string.IsNullOrEmpty(rawLine) &&
+                   rawLine.IndexOf("\"event\":\"heartbeat\"", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static string ExtractFailureHint(string rawLine)
+        {
+            if (string.IsNullOrWhiteSpace(rawLine))
+                return null;
+            if (rawLine.IndexOf("gateway rejected login", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "gateway_rejected_login";
+            if (rawLine.IndexOf("gateway DNS resolution failed", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "gateway_dns_failed";
+            if (rawLine.IndexOf("no relay node available", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "no_relay_available";
+            if (rawLine.IndexOf("relay join rejected", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "relay_join_rejected";
+            if (rawLine.IndexOf("relay busy", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "relay_busy";
+            if (rawLine.IndexOf("direct attempts exhausted", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "direct_exhausted";
+            if (rawLine.IndexOf("peer offline", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "peer_offline";
+            if (rawLine.IndexOf("cannot bind forwarding listener", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "port_bind_failed";
+            return null;
+        }
+
+        public static string FormatTunnelsSummary(IReadOnlyList<App> apps)
+        {
+            if (apps == null || apps.Count == 0)
+                return "host(no-tunnels)";
+
+            var parts = new List<string>(apps.Count);
+            foreach (App app in apps)
+            {
+                if (app == null)
+                    continue;
+                parts.Add($"{app.Protocol}:{app.SrcPort}->{app.PeerNode}:{app.DstPort}({app.UnderlayProtocol})");
+            }
+            return parts.Count > 0 ? string.Join("; ", parts) : "host(no-tunnels)";
+        }
+
+        private static readonly string[] ProxyAdapterKeywords =
+        {
+            "clash", "mihomo", "sing-box", "singbox", "wintun", "v2ray", "nekoray",
+            "flclash", "surge", "meta", "uu", "leigod", "biubiu", "tailscale",
+            "wireguard", "zerotier", "tap-windows", "openvpn"
+        };
+
+        public static bool DetectProxyOrTunAdapters(out string adapterNames)
+        {
+            adapterNames = string.Empty;
+            try
+            {
+                var found = new List<string>();
+                foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (nic == null || nic.OperationalStatus != OperationalStatus.Up)
+                        continue;
+
+                    string combined = ((nic.Name ?? string.Empty) + " " + (nic.Description ?? string.Empty)).ToLowerInvariant();
+                    foreach (string kw in ProxyAdapterKeywords)
+                    {
+                        if (combined.IndexOf(kw, StringComparison.Ordinal) >= 0)
+                        {
+                            string label = string.IsNullOrWhiteSpace(nic.Name) ? nic.Description : nic.Name;
+                            if (!string.IsNullOrWhiteSpace(label) && !found.Contains(label))
+                                found.Add(label);
+                            break;
+                        }
+                    }
+                }
+                if (found.Count > 0)
+                {
+                    adapterNames = string.Join(", ", found);
+                    return true;
+                }
+            }
+            catch { }
             return false;
         }
     }
