@@ -151,6 +151,11 @@ jobs:
             git -C urlfile-repo add -A
             git -C urlfile-repo diff --cached --quiet
             $urlfileChanged = $LASTEXITCODE -ne 0
+            $global:LASTEXITCODE = 0
+            if ($urlfileChanged) {
+              Write-Host "Detected urlfile changes:"
+              git -C urlfile-repo diff --cached --stat
+            }
             if ($isManualSync -or $isManualPublish) {
               $configUpdate = $urlfileChanged -or $missingLocalAsset
             } else {
@@ -323,7 +328,9 @@ jobs:
         run: |
           git -C urlfile-repo add -A
           git -C urlfile-repo diff --cached --quiet
-          if ($LASTEXITCODE -eq 0) {
+          $hasStagedChanges = $LASTEXITCODE -ne 0
+          $global:LASTEXITCODE = 0
+          if (-not $hasStagedChanges) {
             Write-Host "No staged changes in urlfile-repo; skipping commit and push."
             return
           }
@@ -378,7 +385,9 @@ jobs:
           Set-Content -Path $releaseNotesFile -Value ($lines -join "`n") -Encoding UTF8 -NoNewline
 
           gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
+          $releaseExists = $LASTEXITCODE -eq 0
+          $global:LASTEXITCODE = 0
+          if ($releaseExists) {
             gh release edit $tag --title $title --notes-file $releaseNotesFile
             if ($LASTEXITCODE -ne 0) { throw "Failed to update GitHub Release $tag." }
             gh release upload $tag $appZip $exePath --clobber

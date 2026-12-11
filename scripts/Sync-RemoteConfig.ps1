@@ -350,8 +350,8 @@ function Get-ReleaseVersionList([string]$ReleaseDir, [string]$CurrentVersion, [b
 $outputs = [ordered]@{}
 $releasesIndexPath = Join-Path $jsonDir 'releases-v1.json'
 if ($Bootstrap) {
-    if (-not $haveNodes) { $outputs[$nodesPath] = (ConvertTo-Json -InputObject $nodes -Depth 8) + "`n" }
-    if (-not $havePresets) { $outputs[$presetsPath] = (ConvertTo-Json -InputObject $presets -Depth 8) + "`n" }
+    if (-not $haveNodes) { $outputs[$nodesPath] = ((ConvertTo-Json -InputObject $nodes -Depth 8) -replace "`r`n", "`n") + "`n" }
+    if (-not $havePresets) { $outputs[$presetsPath] = ((ConvertTo-Json -InputObject $presets -Depth 8) -replace "`r`n", "`n") + "`n" }
     if (-not $haveRelease) { $outputs[$releasePath] = $notes }
 } else {
     $projected = Update-LegacyJson $legacy ([ordered]@{
@@ -362,7 +362,7 @@ if ($Bootstrap) {
     if (-not [StringComparer]::Ordinal.Equals($projected, $legacy.Text)) { $outputs[$legacyPath] = $projected }
 
     $releaseIndex = Get-ReleaseVersionList $releaseDir $Version $true
-    $releaseIndexJson = (ConvertTo-Json -InputObject $releaseIndex -Depth 4) + "`n"
+    $releaseIndexJson = ((ConvertTo-Json -InputObject $releaseIndex -Depth 4) -replace "`r`n", "`n") + "`n"
     $existingIndex = if (Test-LocalPath $releasesIndexPath -Optional) { Read-ConfigText $releasesIndexPath 'releases-v1.json' } else { $null }
     if (-not [StringComparer]::Ordinal.Equals($releaseIndexJson, $existingIndex)) {
         $outputs[$releasesIndexPath] = $releaseIndexJson
