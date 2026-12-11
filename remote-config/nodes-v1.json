@@ -11,10 +11,10 @@
     },
     {
       "id": "p.gldhn.top",
-      "name": "备用节点2",
+      "name": "备用节点",
       "host": "p.gldhn.top",
       "token": "7646326351251388417",
-      "core": "legacy"
+      "core": "current"
     }
   ]
 }
