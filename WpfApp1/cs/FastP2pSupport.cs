@@ -26,7 +26,7 @@ namespace userdata
         /// 统一测试账号 Token（16 位数字）。
         /// 拿到官方测试账号 Token 后直接填入此处即可；在未硬编码前也支持通过 bin\fastp2p_token.txt 本地覆盖测试。
         /// </summary>
-        public static readonly ulong UnifiedToken = 0UL;
+        public static readonly ulong UnifiedToken = 2115392132806551UL;
 
         public const string ExecutableName = "fastp2p.exe";
         public const string ConfigFileName = "fastp2p.config.json";
