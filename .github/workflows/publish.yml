@@ -78,6 +78,7 @@ jobs:
         run: |
           git -c core.autocrlf=false clone https://github.com/Guailoudou/urlfile.git urlfile-repo
           if ($LASTEXITCODE -ne 0) { throw "Failed to clone urlfile repository." }
+          git -C urlfile-repo config core.autocrlf false
           if ($env:EVENT_NAME -ne 'workflow_dispatch' -or $env:DISPATCH_MODE -ne 'sync-remote-config') {
             git clone https://github.com/Guailoudou/openp2p.git openp2p-repo
             if ($LASTEXITCODE -ne 0) { throw "Failed to clone openp2p repository." }
@@ -147,7 +148,9 @@ jobs:
           $configUpdate = $false
           if ($isManualSync -or $isManualPublish -or $hasLocalConfig) {
             .\scripts\Publish-RemoteConfig.ps1 -UrlfileRoot urlfile-repo -Version $appVersion
-            $urlfileChanged = [bool](git -C urlfile-repo status --porcelain)
+            git -C urlfile-repo add -A
+            git -C urlfile-repo diff --cached --quiet
+            $urlfileChanged = $LASTEXITCODE -ne 0
             if ($isManualSync -or $isManualPublish) {
               $configUpdate = $urlfileChanged -or $missingLocalAsset
             } else {
@@ -187,6 +190,7 @@ jobs:
         run: |
           git -c core.autocrlf=false clone https://github.com/Guailoudou/urlfile.git urlfile-repo
           if ($LASTEXITCODE -ne 0) { throw "Failed to clone urlfile repository." }
+          git -C urlfile-repo config core.autocrlf false
           git -C urlfile-repo config user.name "github-actions[bot]"
           git -C urlfile-repo config user.email "github-actions[bot]@users.noreply.github.com"
           if ($env:CORE_UPDATE -eq 'true') {
@@ -317,13 +321,13 @@ jobs:
         env:
           URLFILE_TOKEN: ${{ secrets.URLFILE_TOKEN }}
         run: |
-          $status = git -C urlfile-repo status --porcelain
-          if (-not $status) {
-            Write-Host "No changes in urlfile-repo; skipping commit and push."
+          git -C urlfile-repo add -A
+          git -C urlfile-repo diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "No staged changes in urlfile-repo; skipping commit and push."
             return
           }
-          $configChanged = ([bool](git -C urlfile-repo status --porcelain -- file/json/nodes-v1.json file/json/tunnel-presets-v1.json file/json/releases-v1.json file/releases file/json/preset.json)).ToString().ToLower()
-          git -C urlfile-repo add -A
+          $configChanged = ([bool](git -C urlfile-repo diff --cached --name-only -- file/json/nodes-v1.json file/json/tunnel-presets-v1.json file/json/releases-v1.json file/releases file/json/preset.json)).ToString().ToLower()
           git -C urlfile-repo commit -m "发布更新 app=${{ needs.check.outputs.app_update }} core=${{ needs.check.outputs.core_update }} config=$configChanged"
           if ($LASTEXITCODE -ne 0) { throw "Failed to commit changes in urlfile-repo." }
           git -C urlfile-repo remote set-url origin "https://x-access-token:$env:URLFILE_TOKEN@github.com/Guailoudou/urlfile.git"
