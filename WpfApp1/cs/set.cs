@@ -100,6 +100,7 @@ namespace userdata
         public List<ispinfo> ispinfos { get; set; } = new List<ispinfo>();
         public string LastNoticeTime { get; set; } = ""; // 上次已读公告的时间
         public string LastLaunchedVersion { get; set; } = ""; // 上次启动时记录的程序版本号
+        public bool? FastP2pFailReportConsent { get; set; } = null; // FastP2P 失败原始日志上报授权（null=未询问, true=同意, false=拒绝）
     }
     
     public class ispinfo

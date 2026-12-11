@@ -250,6 +250,53 @@ namespace userdata
             }
         }
 
+        public bool TryGetCurrentRunState(out string runId, out bool succeeded, out int durationSeconds)
+        {
+            lock (_lock)
+            {
+                runId = _runId;
+                succeeded = _runSucceeded;
+                durationSeconds = string.IsNullOrEmpty(_runId)
+                    ? 0
+                    : Math.Max(0, (int)(DateTime.UtcNow - _runStartedUtc).TotalSeconds);
+                return !string.IsNullOrEmpty(_runId);
+            }
+        }
+
+        /// <summary>
+        /// 在用户明确同意后，上报 FastP2P 本次连接失败的未脱敏原始日志与环境信息。
+        /// </summary>
+        public void ReportFastP2pFailure(
+            string runId,
+            string nodeUid,
+            string failReason,
+            int durationSeconds,
+            string tunnelsSummary,
+            string rawLogs)
+        {
+            string baseUrl = ResolveBaseUrl();
+            if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrWhiteSpace(runId))
+                return;
+
+            bool hasProxyTun = FastP2pSupport.DetectProxyOrTunAdapters(out string proxyAdapters);
+            var payload = new
+            {
+                runId = runId.Trim(),
+                clientId = GetClientId(),
+                nodeUid = (nodeUid ?? string.Empty).Trim(),
+                appVersion = AppVersion.Current,
+                os = Environment.Is64BitOperatingSystem ? "windows-x64" : "windows-x86",
+                failReason = string.IsNullOrWhiteSpace(failReason) ? "unknown" : failReason.Trim(),
+                durationSec = Math.Max(0, durationSeconds),
+                hasProxyTun,
+                proxyAdapters = proxyAdapters ?? string.Empty,
+                tunnelsSummary = tunnelsSummary ?? string.Empty,
+                rawLogs = rawLogs ?? string.Empty
+            };
+
+            _ = PostJsonAsync(baseUrl + "/api/v1/telemetry/fastp2p-fail", payload, timeoutMs: 10000);
+        }
+
         private async Task WaitAndReportAttemptAsync(string expectedRunId, CancellationToken token)
         {
             try
