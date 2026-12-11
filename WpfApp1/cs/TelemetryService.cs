@@ -51,9 +51,12 @@ namespace userdata
         private string _runCore;
         private bool _runHasTunnels;
         private DateTime _runStartedUtc;
+        private bool _runMinDurationReached;
         private bool _runAttemptReported;
         private bool _runSucceeded;
         private bool _runSuccessReported;
+        private bool _runPeerOffline;
+        private bool _runPeerOfflineReported;
         private string _runConnectMode;
         private CancellationTokenSource _runDelayCts;
 
@@ -187,9 +190,12 @@ namespace userdata
                 _runCore = string.IsNullOrWhiteSpace(coreName) ? "openp2p" : coreName.Trim();
                 _runHasTunnels = hasEnabledTunnels;
                 _runStartedUtc = DateTime.UtcNow;
+                _runMinDurationReached = false;
                 _runAttemptReported = false;
                 _runSucceeded = false;
                 _runSuccessReported = false;
+                _runPeerOffline = false;
+                _runPeerOfflineReported = false;
                 _runConnectMode = string.Empty;
                 _runDelayCts = new CancellationTokenSource();
                 token = _runDelayCts.Token;
@@ -221,10 +227,12 @@ namespace userdata
                 else if (!_runHasTunnels && string.IsNullOrEmpty(_runConnectMode))
                     _runConnectMode = "host";
 
+                _runPeerOffline = false;
                 _runSucceeded = true;
 
-                if (_runAttemptReported && !_runSuccessReported)
+                if ((_runAttemptReported || _runMinDurationReached) && !_runSuccessReported)
                 {
+                    _runAttemptReported = true;
                     _runSuccessReported = true;
                     payloadToSend = BuildConnectPayloadLocked();
                 }
@@ -238,15 +246,56 @@ namespace userdata
             }
         }
 
+        /// <summary>
+        /// 当检测到对端不在线（peer offline）时调用：
+        /// - 未满 10s：在满 10s 时抑制失败尝试上报；
+        /// - 已满 10s 且之前已上报过未成功尝试：立即以同一 runId 补报 peerOffline=true，让后台从分母中排除。
+        /// </summary>
+        public void MarkCurrentRunPeerOffline()
+        {
+            object payloadToSend = null;
+
+            lock (_lock)
+            {
+                if (string.IsNullOrEmpty(_runId) || _runSucceeded || !_runHasTunnels)
+                    return;
+
+                _runPeerOffline = true;
+                if (_runAttemptReported && !_runPeerOfflineReported)
+                {
+                    _runPeerOfflineReported = true;
+                    payloadToSend = BuildConnectPayloadLocked();
+                }
+            }
+
+            if (payloadToSend != null)
+            {
+                string baseUrl = ResolveBaseUrl();
+                if (!string.IsNullOrEmpty(baseUrl))
+                    _ = PostJsonAsync(baseUrl + "/api/v1/telemetry/connect", payloadToSend, timeoutMs: 5000);
+            }
+        }
+
+        public bool IsCurrentRunPeerOffline()
+        {
+            lock (_lock)
+            {
+                return !string.IsNullOrEmpty(_runId) && _runPeerOffline && !_runSucceeded;
+            }
+        }
+
         public void EndConnectionRun()
         {
             lock (_lock)
             {
                 CancelRunTimerLocked();
                 _runId = null;
+                _runMinDurationReached = false;
                 _runAttemptReported = false;
                 _runSucceeded = false;
                 _runSuccessReported = false;
+                _runPeerOffline = false;
+                _runPeerOfflineReported = false;
             }
         }
 
@@ -315,6 +364,10 @@ namespace userdata
                         return;
                     }
 
+                    _runMinDurationReached = true;
+                    if (_runPeerOffline && !_runSucceeded)
+                        return;
+
                     _runAttemptReported = true;
                     if (_runSucceeded)
                         _runSuccessReported = true;
@@ -345,6 +398,7 @@ namespace userdata
                 appVersion = AppVersion.Current,
                 runType = _runHasTunnels ? "tunnel" : "host",
                 succeeded = _runSucceeded,
+                peerOffline = _runPeerOffline && !_runSucceeded,
                 connectMode = _runConnectMode ?? string.Empty,
                 durationSec = duration
             };

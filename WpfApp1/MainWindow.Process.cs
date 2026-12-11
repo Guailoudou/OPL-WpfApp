@@ -729,12 +729,14 @@ namespace OPL_WpfApp
                         break;
 
                     case OpenP2pLogEventKind.PeerOfflineAutoReconnect:
+                        TelemetryService.Instance.MarkCurrentRunPeerOffline();
                         Logger.Log("[错误]" + ev.PeerId + "不在线！请查询对方 UID 是否输入错误，询问对方程序是否处于启动状态，当对方在线时会自动进行连接");
                         if (!ShowTunnelErrorByPeer(ev.PeerId, "对方不在线，等待对方上线后将自动重连", durationSeconds: 0))
                             ShowGlobalError($"对端 {ev.PeerId} 不在线，等待上线后自动重连", durationSeconds: 0, peerId: ev.PeerId);
                         break;
 
                     case OpenP2pLogEventKind.PeerOffline:
+                        TelemetryService.Instance.MarkCurrentRunPeerOffline();
                         Logger.Log("[错误] 你连接的人不在线！请查询对方 UID 是否输入错误，询问对方程序是否处于启动状态，当对方在线时会自动进行连接");
                         if (!ShowSingleEnabledTunnelError("对方不在线，等待对方上线后将自动重连", durationSeconds: 0))
                             ShowGlobalError("连接目标不在线，等待对方上线后自动重连", durationSeconds: 0);
@@ -882,6 +884,11 @@ namespace OPL_WpfApp
         private void TriggerFastP2pFailureReport(string reason)
         {
             if (!_activeCoreIsFastP2p || _fastP2pFailReportTriggeredForRun || _isWindowClosing)
+                return;
+
+            // 排除对方不在线（未开启程序或 UID 填错），避免误报与误弹窗
+            if (string.Equals(reason, "peer_offline", StringComparison.OrdinalIgnoreCase) ||
+                TelemetryService.Instance.IsCurrentRunPeerOffline())
                 return;
 
             if (!TelemetryService.Instance.TryGetCurrentRunState(out string runId, out bool succeeded, out int durationSec) || succeeded)
