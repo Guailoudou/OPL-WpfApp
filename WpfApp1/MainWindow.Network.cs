@@ -321,6 +321,8 @@ namespace OPL_WpfApp
             }
 
             NodesStatusText.Text = GetNodeSelectionStatusText(selected, preferred);
+            if (selected != null && selected.UsesFastP2pCore)
+                _ = PreloadFastP2pCoreAsync();
         }
 
         private static string GetNodeSelectionStatusText(OpenP2pNode selected, string preferred)
@@ -328,12 +330,40 @@ namespace OPL_WpfApp
             if (selected != null)
             {
                 if (selected.UsesFastP2pCore)
-                    return "实验节点：启动时将自动把隧道配置转化为 FastP2P 格式，联机双方均须选择此节点。";
+                {
+                    if (File.Exists(FastP2pSupport.ExecutablePath))
+                        return "实验节点：FastP2P 核心已就绪，启动时将自动转化配置，联机双方均须选择此节点。";
+                    return "实验节点：正在后台下载 FastP2P 核心，请稍候…（联机双方均须选择此节点）";
+                }
                 return "";
             }
             return !string.IsNullOrEmpty(preferred)
                 ? "此前选择的节点已不在推荐列表中。现有连接不受影响；下次启动前请重新选择。"
                 : "未选择推荐节点；可继续使用本地配置。";
+        }
+
+        private async Task PreloadFastP2pCoreAsync()
+        {
+            if (!FastP2pSupport.IsSupportedPlatform || File.Exists(FastP2pSupport.ExecutablePath))
+                return;
+
+            try
+            {
+                fastP2pCoreDownload = FastP2pSupport.StartDownloadIfNeeded(fastP2pCoreDownload);
+                if (fastP2pCoreDownload != null)
+                    await fastP2pCoreDownload;
+            }
+            catch { }
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (ServersCombo.SelectedItem is OpenP2pNode current && current.UsesFastP2pCore)
+                {
+                    NodesStatusText.Text = File.Exists(FastP2pSupport.ExecutablePath)
+                        ? "实验节点：FastP2P 核心已就绪，启动时将自动转化配置，联机双方均须选择此节点。"
+                        : "实验节点：FastP2P 核心下载失败，请检查网络后点击启动重试。";
+                }
+            });
         }
 
         private void ServersCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -343,6 +373,8 @@ namespace OPL_WpfApp
 
             set.settings.OpenP2pNodeId = selected.Id;
             NodesStatusText.Text = GetNodeSelectionStatusText(selected, selected.Id);
+            if (selected.UsesFastP2pCore)
+                _ = PreloadFastP2pCoreAsync();
             try
             {
                 set.Write();

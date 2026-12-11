@@ -34,7 +34,7 @@ namespace userdata
         public const string TokenOverrideFileName = "fastp2p_token.txt";
 
         public const string ReleaseDownloadUrl =
-            "https://github.com/windows0041/fastp2p/releases/download/fastp2p-client-v2.0.204/fastp2p-windows-x86_64.exe";
+            "https://file.gldhn.top/file/fastp2p-windows-x86_64.exe";
 
         public static bool IsSupportedPlatform => Environment.Is64BitOperatingSystem;
 
