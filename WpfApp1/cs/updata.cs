@@ -32,7 +32,7 @@ namespace userdata
                 ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", SaveName)
                 : Path.Combine(absolutePath, SaveName);
 
-            if (!File.Exists(absolutePathed))
+            if (!File.Exists(absolutePathed) || SaveName == FastP2pSupport.ExecutableName)
             {
                 if (SaveName == "nvb.zip")
                 {
@@ -91,10 +91,11 @@ namespace userdata
                     {
                         await DownloadToTempFileAsync(currentUrl, tempPath, forceNewConnection: attempt > 1);
 
-                        // 主程序更新包的 expectedHash 直接对应 zip 文件本身，落地前先校验完整性
-                        if (name == "nvb.zip" && !string.IsNullOrWhiteSpace(expectedHash))
+                        // 这两种下载的校验值对应文件本身，校验通过后才替换旧文件。
+                        bool fastP2p = name == FastP2pSupport.ExecutableName;
+                        if (fastP2p || (name == "nvb.zip" && !string.IsNullOrWhiteSpace(expectedHash)))
                         {
-                            string actualHash = Net.CalculateMD5Hash(tempPath);
+                            string actualHash = fastP2p ? FastP2pSupport.Sha256(tempPath) : Net.CalculateMD5Hash(tempPath);
                             if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
                             {
                                 lastError = $"校验值不匹配（期望 {expectedHash}，实际 {actualHash ?? "null"}）";

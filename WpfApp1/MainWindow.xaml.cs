@@ -68,6 +68,9 @@ namespace OPL_WpfApp
             }
             else GetTheme();
             
+            updateCheck = UpdateService.Default.CheckAsync(set.settings);
+            if (FastP2pSupport.IsSupportedPlatform && System.IO.File.Exists(FastP2pSupport.ExecutablePath))
+                _ = PreloadFastP2pCoreAsync();
             var cachedNodes = catalogs.ReadNodes();
             if (cachedNodes != null)
                 ShowOpenP2pNodes(cachedNodes);
@@ -109,13 +112,22 @@ namespace OPL_WpfApp
             if (set.settings.Auto_open)
             {
                 if (ServersCombo.SelectedItem != null || string.IsNullOrEmpty(PreferredNodeId))
-                    Strapp();
+                    AutoStartCoreAsync();
                 else
                     Logger.Log("[提示] 无法加载曾选节点，本次跳过自动开启；请刷新或重新选择节点");
             }
 
             _ = RefreshOpenP2pNodes();
-            _ = UpdateService.Default.CheckAsync(set.settings);
+        }
+
+        private async void AutoStartCoreAsync()
+        {
+            var node = ServersCombo.SelectedItem as OpenP2pNode;
+            if (node?.UsesFastP2pCore == true)
+                await PreloadFastP2pCoreAsync();
+            if (!_isWindowClosing && !on && _processGeneration == 0 &&
+                node?.Id == (ServersCombo.SelectedItem as OpenP2pNode)?.Id)
+                Strapp();
         }
 
         private void UpdateActionAvailability()

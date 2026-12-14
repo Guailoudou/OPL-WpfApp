@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.NetworkInformation;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -201,12 +202,32 @@ namespace userdata
             }
         }
 
-        public static Task StartDownloadIfNeeded(Task currentTask)
+        public static string Sha256(string path)
         {
-            if (currentTask != null && !currentTask.IsCompleted)
-                return currentTask;
+            using (var stream = File.OpenRead(path))
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+        }
 
-            return new Updata(Net.Getmirror(ReleaseDownloadUrl), ExecutableName).DownloadTask;
+        public static async Task EnsureCoreAsync(Task<UpdateInfo> check, bool autoUpdate)
+        {
+            bool installed = File.Exists(ExecutablePath);
+            if (installed && !autoUpdate)
+                return;
+
+            var update = await check;
+            if (update == null && !installed)
+                update = UpdateService.Default.ReadCached();
+            if (update?.HasFastP2p != true)
+            {
+                Logger.Log("[警告] 缺少有效的 FastP2P 更新信息，已跳过下载");
+                return;
+            }
+            if (installed && string.Equals(Sha256(ExecutablePath), update.FpSha256, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            Logger.Log($"[提示] 正在下载 FastP2P {update.FpVersion}");
+            await new Updata(Net.Getmirror(update.FpUrl), ExecutableName, expectedHash: update.FpSha256).DownloadTask;
         }
 
         /// <summary>
@@ -393,6 +414,8 @@ namespace userdata
                 return "relay_busy";
             if (rawLine.IndexOf("direct attempts exhausted", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "direct_exhausted";
+            if (rawLine.IndexOf("tunnel establishment timed out", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "tunnel_establishment_timeout";
             if (rawLine.IndexOf("peer offline", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "peer_offline";
             if (rawLine.IndexOf("cannot bind forwarding listener", StringComparison.OrdinalIgnoreCase) >= 0)

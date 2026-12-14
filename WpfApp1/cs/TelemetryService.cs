@@ -12,7 +12,7 @@ namespace userdata
     /// <summary>
     /// 简易匿名遥测与连接成功率计数服务：
     /// 1. 定期上报在线心跳（用于后台统计分时段在线数、DAU/3日/7日/月活）
-    /// 2. 按节点区分连接成功率：每次启动存活超过 10s 记一次有效尝试，连接成功则该节点成功次数 +1（按 runId 幂等）
+    /// 2. 按节点统计连接成功率，FastP2P 仅在用户手动关闭未连通的隧道时记失败。
     /// 所有上报均为后台静默异步执行，失败不影响主程序任何功能。
     /// </summary>
     internal sealed class TelemetryService
@@ -50,7 +50,7 @@ namespace userdata
         private string _runNodeName;
         private string _runCore;
         private bool _runHasTunnels;
-        private DateTime _runStartedUtc;
+        private readonly System.Diagnostics.Stopwatch _runTimer = new System.Diagnostics.Stopwatch();
         private bool _runMinDurationReached;
         private bool _runAttemptReported;
         private bool _runSucceeded;
@@ -172,7 +172,7 @@ namespace userdata
         }
 
         /// <summary>
-        /// 每次点击启动核心后调用。超过 10 秒仍处于运行状态时自动上报为一次有效尝试。
+        /// 每次启动核心后调用。满 10 秒后开始统计有效连接。
         /// </summary>
         public void BeginConnectionRun(string nodeId, string nodeName, string coreName, bool hasEnabledTunnels)
         {
@@ -189,7 +189,7 @@ namespace userdata
                 _runNodeName = string.IsNullOrWhiteSpace(nodeName) ? _runNodeId : nodeName.Trim();
                 _runCore = string.IsNullOrWhiteSpace(coreName) ? "openp2p" : coreName.Trim();
                 _runHasTunnels = hasEnabledTunnels;
-                _runStartedUtc = DateTime.UtcNow;
+                _runTimer.Restart();
                 _runMinDurationReached = false;
                 _runAttemptReported = false;
                 _runSucceeded = false;
@@ -276,12 +276,25 @@ namespace userdata
             }
         }
 
-        public bool IsCurrentRunPeerOffline()
+        public bool TryReportFastP2pStop(out string runId, out int durationSeconds)
         {
+            object payload;
             lock (_lock)
             {
-                return !string.IsNullOrEmpty(_runId) && _runPeerOffline && !_runSucceeded;
+                runId = _runId;
+                var elapsed = _runTimer.Elapsed;
+                durationSeconds = (int)elapsed.TotalSeconds;
+                if (runId == null || _runCore != "fastp2p" || !_runHasTunnels || _runSucceeded ||
+                    _runPeerOffline || _runAttemptReported || elapsed.TotalSeconds <= MinValidRunSeconds)
+                    return false;
+
+                _runAttemptReported = true;
+                payload = BuildConnectPayloadLocked();
             }
+            string baseUrl = ResolveBaseUrl();
+            if (!string.IsNullOrEmpty(baseUrl))
+                _ = PostJsonAsync(baseUrl + "/api/v1/telemetry/connect", payload, timeoutMs: 5000);
+            return true;
         }
 
         public void EndConnectionRun()
@@ -296,19 +309,6 @@ namespace userdata
                 _runSuccessReported = false;
                 _runPeerOffline = false;
                 _runPeerOfflineReported = false;
-            }
-        }
-
-        public bool TryGetCurrentRunState(out string runId, out bool succeeded, out int durationSeconds)
-        {
-            lock (_lock)
-            {
-                runId = _runId;
-                succeeded = _runSucceeded;
-                durationSeconds = string.IsNullOrEmpty(_runId)
-                    ? 0
-                    : Math.Max(0, (int)(DateTime.UtcNow - _runStartedUtc).TotalSeconds);
-                return !string.IsNullOrEmpty(_runId);
             }
         }
 
@@ -365,7 +365,7 @@ namespace userdata
                     }
 
                     _runMinDurationReached = true;
-                    if (_runPeerOffline && !_runSucceeded)
+                    if (!_runSucceeded && (_runPeerOffline || _runCore == "fastp2p"))
                         return;
 
                     _runAttemptReported = true;
@@ -387,7 +387,7 @@ namespace userdata
 
         private object BuildConnectPayloadLocked()
         {
-            int duration = Math.Max(MinValidRunSeconds, (int)(DateTime.UtcNow - _runStartedUtc).TotalSeconds);
+            int duration = Math.Max(MinValidRunSeconds, (int)_runTimer.Elapsed.TotalSeconds);
             return new
             {
                 clientId = GetClientId(),

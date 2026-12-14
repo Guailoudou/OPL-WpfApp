@@ -344,16 +344,18 @@ namespace OPL_WpfApp
 
         private async Task PreloadFastP2pCoreAsync()
         {
-            if (!FastP2pSupport.IsSupportedPlatform || File.Exists(FastP2pSupport.ExecutablePath))
+            if (!FastP2pSupport.IsSupportedPlatform || _activeCoreIsFastP2p || _isWindowClosing)
                 return;
 
+            if (ServersCombo.SelectedItem is OpenP2pNode selected && selected.UsesFastP2pCore)
+                NodesStatusText.Text = "实验节点：正在检查或下载 FastP2P 核心…";
             try
             {
-                fastP2pCoreDownload = FastP2pSupport.StartDownloadIfNeeded(fastP2pCoreDownload);
-                if (fastP2pCoreDownload != null)
-                    await fastP2pCoreDownload;
+                if (fastP2pCoreDownload.IsCompleted)
+                    fastP2pCoreDownload = FastP2pSupport.EnsureCoreAsync(updateCheck, set.settings.Auto_upop);
+                await fastP2pCoreDownload;
             }
-            catch { }
+            catch (Exception ex) { Logger.Log("[警告] FastP2P 更新失败：" + ex.Message); }
 
             await Dispatcher.InvokeAsync(() =>
             {

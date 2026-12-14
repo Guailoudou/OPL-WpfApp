@@ -715,7 +715,7 @@
                                         <Grid Margin="0,4">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <StackPanel Margin="0,0,12,0">
-                                                <TextBlock Text="校验 openp2p 核心文件" FontWeight="Medium"/>
+                                                <TextBlock Text="校验 OpenP2P / FastP2P 核心文件" FontWeight="Medium"/>
                                                 <TextBlock Text="启动时自动检查核心完整性与更新" Style="{StaticResource CaptionStyle}"/>
                                             </StackPanel>
                                             <CheckBox Grid.Column="1" x:Name="Autoup_opn" Style="{StaticResource SwitchCheckBoxStyle}" VerticalAlignment="Center"/>

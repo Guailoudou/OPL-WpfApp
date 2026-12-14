@@ -21,7 +21,6 @@ namespace OPL_WpfApp
         private const int MaxAutoRestartAttempts = 3;
         private const int DefaultErrorDisplaySeconds = 10;
         private const int ConnectTimeoutReminderSeconds = 15;
-        private const int FastP2pFailWatchdogSeconds = 30;
         private const int MaxFastP2pRawLogLines = 400;
 
         public static List<UdpClientKeepAlive> udps = new List<UdpClientKeepAlive>();
@@ -31,17 +30,16 @@ namespace OPL_WpfApp
 
         private Process process;
         private Task legacyCoreDownload;
-        private Task fastP2pCoreDownload;
+        private Task<UpdateInfo> updateCheck;
+        private Task fastP2pCoreDownload = Task.CompletedTask;
         private bool _activeCoreIsFastP2p;
         private List<userdata.App> _activeFastP2pApps;
         private string _lastOpenP2pConnectMode;
         private readonly object _fastP2pLogLock = new object();
         private readonly Queue<string> _fastP2pRawLogLines = new Queue<string>();
         private string _fastP2pLastFailureHint;
-        private bool _fastP2pFailReportTriggeredForRun;
         private bool _fastP2pConsentDialogOpen;
         private bool _isWindowClosing;
-        private CancellationTokenSource _fastP2pFailWatchdogCts;
         private CancellationTokenSource _restartCts;
         private CancellationTokenSource _connectWatchdogCts;
         private bool _nodeFailHintLoggedForCurrentRun;
@@ -81,6 +79,8 @@ namespace OPL_WpfApp
             {
                 if (process != null && !process.HasExited)
                 {
+                    if (!isSys && _activeCoreIsFastP2p)
+                        ReportManualFastP2pStop();
                     StopOpenP2pProcess(intentional: true);
                     return;
                 }
@@ -155,8 +155,6 @@ namespace OPL_WpfApp
             on = true;
             long currentGen = Interlocked.Read(ref _processGeneration);
             StartConnectTimeoutWatchdog(currentGen);
-            if (isFastP2p)
-                StartFastP2pFailWatchdog(currentGen);
             Relist();
         }
 
@@ -180,10 +178,16 @@ namespace OPL_WpfApp
                     MessageBox.Show("FastP2P 实验节点尚未配置统一测试 Token，请等待更新或联系开发者。", "提示");
                     return null;
                 }
+                if (!fastP2pCoreDownload.IsCompleted)
+                {
+                    MessageBox.Show("FastP2P 核心正在检查或下载更新，请稍候再试。", "提示");
+                    return null;
+                }
                 if (File.Exists(FastP2pSupport.ExecutablePath))
                     return FastP2pSupport.ExecutableName;
 
-                fastP2pCoreDownload = FastP2pSupport.StartDownloadIfNeeded(fastP2pCoreDownload);
+                updateCheck = UpdateService.Default.CheckAsync(set.settings, fastP2pOnly: true);
+                _ = PreloadFastP2pCoreAsync();
                 MessageBox.Show("缺少 FastP2P 实验核心，已开始自动下载，请等待下载完成后重试。", "提示");
                 return null;
             }
@@ -259,10 +263,7 @@ namespace OPL_WpfApp
                         out string fpMode);
                     Logger.AppendUiLine(formattedLine);
                     if (fpConnected)
-                    {
-                        CancelFastP2pFailWatchdog();
                         TelemetryService.Instance.MarkCurrentRunSucceeded(fpMode, isTunnelEvent: true);
-                    }
                 }
                 else
                 {
@@ -343,13 +344,6 @@ namespace OPL_WpfApp
 
         private void StopOpenP2pProcess(bool intentional)
         {
-            if (intentional && _activeCoreIsFastP2p && !_isWindowClosing &&
-                TelemetryService.Instance.TryGetCurrentRunState(out _, out bool runOk, out int runSec) &&
-                !runOk && runSec >= TelemetryService.MinValidRunSeconds)
-            {
-                TriggerFastP2pFailureReport(_fastP2pLastFailureHint ?? "stopped_before_connected");
-            }
-
             if (intentional)
                 CancelPendingRestart();
 
@@ -382,7 +376,6 @@ namespace OPL_WpfApp
         private void Stop()
         {
             CancelConnectTimeoutWatchdog();
-            CancelFastP2pFailWatchdog();
             TelemetryService.Instance.EndConnectionRun();
             StopAllKeepAlives();
             Multicast.Stop();
@@ -413,9 +406,6 @@ namespace OPL_WpfApp
 
         private void HandleUnexpectedProcessExit(int exitCode)
         {
-            if (_activeCoreIsFastP2p)
-                TriggerFastP2pFailureReport(_fastP2pLastFailureHint ?? ("process_exit_" + exitCode));
-
             StopOpenP2pProcess(intentional: false);
             Logger.Log($"主程序 openp2p 意外退出（退出码 {exitCode}），请查看日志或网络状态", "错误");
 
@@ -697,8 +687,6 @@ namespace OPL_WpfApp
                         break;
 
                     case OpenP2pLogEventKind.LoginError:
-                        if (_activeCoreIsFastP2p)
-                            TriggerFastP2pFailureReport("gateway_rejected_login");
                         Logger.Log("[错误] 连接节点失败！请检查网络连接或防火墙权限，也可前往「设置 -> 连接节点」切换备用节点临时使用");
                         StopOpenP2pProcess(intentional: true);
                         ShowGlobalError("连接节点失败，可前往「设置」切换备用节点临时使用");
@@ -722,8 +710,6 @@ namespace OPL_WpfApp
                         break;
 
                     case OpenP2pLogEventKind.DnsError:
-                        if (_activeCoreIsFastP2p)
-                            TriggerFastP2pFailureReport("gateway_dns_failed");
                         Logger.Log("[错误] 节点域名 DNS 解析失败！请检查 DNS 或网络连接，也可前往「设置 -> 连接节点」切换备用节点临时使用");
                         ShowGlobalError("DNS 解析失败，可前往「设置」切换备用节点临时使用");
                         break;
@@ -833,77 +819,27 @@ namespace OPL_WpfApp
 
         private void ResetFastP2pFailCapture()
         {
-            CancelFastP2pFailWatchdog();
             lock (_fastP2pLogLock)
             {
                 _fastP2pRawLogLines.Clear();
             }
             _fastP2pLastFailureHint = null;
-            _fastP2pFailReportTriggeredForRun = false;
         }
 
-        private void StartFastP2pFailWatchdog(long generation)
+        private void ReportManualFastP2pStop()
         {
-            CancelFastP2pFailWatchdog();
-            var cts = new CancellationTokenSource();
-            _fastP2pFailWatchdogCts = cts;
-            _ = WatchFastP2pFailAsync(generation, cts.Token);
-        }
-
-        private void CancelFastP2pFailWatchdog()
-        {
-            CancellationTokenSource old = Interlocked.Exchange(ref _fastP2pFailWatchdogCts, null);
-            if (old != null)
-            {
-                try { old.Cancel(); } catch { }
-                try { old.Dispose(); } catch { }
-            }
-        }
-
-        private async Task WatchFastP2pFailAsync(long generation, CancellationToken token)
-        {
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(FastP2pFailWatchdogSeconds), token);
-                if (token.IsCancellationRequested)
-                    return;
-
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (token.IsCancellationRequested ||
-                        generation != Interlocked.Read(ref _processGeneration) ||
-                        !on || !_activeCoreIsFastP2p)
-                        return;
-
-                    TriggerFastP2pFailureReport(_fastP2pLastFailureHint ?? "connect_timeout_30s");
-                });
-            }
-            catch (TaskCanceledException) { }
-        }
-
-        private void TriggerFastP2pFailureReport(string reason)
-        {
-            if (!_activeCoreIsFastP2p || _fastP2pFailReportTriggeredForRun || _isWindowClosing)
-                return;
-
-            // 排除对方不在线（未开启程序或 UID 填错），避免误报与误弹窗
-            if (string.Equals(reason, "peer_offline", StringComparison.OrdinalIgnoreCase) ||
-                TelemetryService.Instance.IsCurrentRunPeerOffline())
-                return;
-
-            if (!TelemetryService.Instance.TryGetCurrentRunState(out string runId, out bool succeeded, out int durationSec) || succeeded)
+            if (_isWindowClosing || _fastP2pLastFailureHint == "peer_offline" ||
+                !TelemetryService.Instance.TryReportFastP2pStop(out string runId, out int durationSec))
                 return;
 
             bool? consent = set?.settings?.FastP2pFailReportConsent;
             if (consent == false)
                 return;
 
-            _fastP2pFailReportTriggeredForRun = true;
-
             string nodeUid = userData?.UID ?? sjson?.config?.Network?.Node ?? string.Empty;
             string tunnelsSummary = FastP2pSupport.FormatTunnelsSummary(_activeFastP2pApps);
             string rawLogs = SnapshotFastP2pRawLogs();
-            string finalReason = string.IsNullOrWhiteSpace(reason) ? "unknown" : reason;
+            string finalReason = _fastP2pLastFailureHint ?? "stopped_before_connected";
 
             if (consent == true)
             {

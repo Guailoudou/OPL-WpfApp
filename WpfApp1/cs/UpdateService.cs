@@ -23,18 +23,21 @@ namespace userdata
 
         public UpdateInfo ReadCached() => files.ReadCache(ManifestName, UpdateInfo.Parse);
 
-        public async Task CheckAsync(settings preferences)
+        public async Task<UpdateInfo> CheckAsync(settings preferences, bool fastP2pOnly = false)
         {
             var manifest = await files.FetchAsync("json/" + ManifestName, UpdateInfo.Parse);
             if (manifest == null)
             {
-                Logger.Log("[警告] 未能获取更新清单，本次不下载更新");
-                return;
+                Logger.Log("[警告] 未能获取更新清单，FastP2P 首次安装将尝试使用缓存");
+                return null;
             }
+
+            if (fastP2pOnly)
+                return manifest.Value;
 
             // The exit-time updater needs the same manifest as the download.
             if (!files.WriteCache(ManifestName, manifest.Content))
-                return;
+                return manifest.Value;
 
             var update = manifest.Value;
             string PackageUrl(string url) => manifest.FromMirror ? RemoteFiles.ToMirror(url) : url;
@@ -69,6 +72,7 @@ namespace userdata
                 new Updata(PackageUrl(update.EtUrl), "easytier.zip", binDirectory, true,
                     update.EtHash, easyTierPath);
             }
+            return update;
         }
 
         private static bool NeedsCoreUpdate(string file, string url, string hash) => UpdateInfo.IsDownload(url, hash) &&
@@ -83,8 +87,15 @@ namespace userdata
         public string UpHash { get; set; }
         public string OpUrl { get; set; }
         public string OpHash { get; set; }
+        public string FpVersion { get; set; }
+        public string FpUrl { get; set; }
+        public string FpSha256 { get; set; }
         public string EtUrl { get; set; }
         public string EtHash { get; set; }
+
+        public bool HasFastP2p => userdata.AppVersion.ParseSemVer(FpVersion) != null &&
+            FpUrl == FastP2pSupport.ReleaseDownloadUrl && FpSha256?.Length == 64 &&
+            Array.TrueForAll(FpSha256.ToCharArray(), Uri.IsHexDigit);
 
         public bool IsNewerThanCurrent()
         {

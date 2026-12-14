@@ -61,6 +61,8 @@ jobs:
       app_zip: ${{ steps.updates.outputs.app_zip }}
       core_update: ${{ steps.updates.outputs.core_update }}
       core_version: ${{ steps.updates.outputs.core_version }}
+      fp_version: ${{ steps.updates.outputs.fp_version }}
+      fp_sha256: ${{ steps.updates.outputs.fp_sha256 }}
       migration: ${{ steps.updates.outputs.migration }}
       config_update: ${{ steps.updates.outputs.config_update }}
     steps:
@@ -91,6 +93,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           DISPATCH_MODE: ${{ inputs.mode }}
           VERSION_OVERRIDE: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $semVerPattern = '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z'
           $isManualSync = $env:EVENT_NAME -eq 'workflow_dispatch' -and $env:DISPATCH_MODE -eq 'sync-remote-config'
@@ -135,6 +138,27 @@ jobs:
               $appUpdate = $versionCode -gt $publishedVersionCode
             }
             $coreUpdate = $coreVersion -ne $publishedCoreVersion
+
+            $release = Invoke-RestMethod 'https://api.github.com/repos/windows0041/fastp2p/releases/latest' -Headers @{Authorization="Bearer $env:GH_TOKEN"} -MaximumRetryCount 2
+            $fpVersion = $release.tag_name -creplace '^fastp2p-client-v', ''
+            $fpName = 'fastp2p-windows-x86_64.exe'
+            $asset = @($release.assets | Where-Object name -CEQ $fpName)
+            if ($release.prerelease -or $release.draft -or $release.tag_name -cne "fastp2p-client-v$fpVersion" -or
+                $fpVersion -cnotmatch $semVerPattern -or $asset.Count -ne 1 -or $asset[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
+              throw 'Invalid FastP2P release or missing Windows SHA-256.'
+            }
+            $fpHash = $asset[0].digest.Substring(7)
+            $fpPath = "urlfile-repo\file\$fpName"
+            if ($published.fpversion -and [version]$published.fpversion -gt [version]$fpVersion) {
+              throw 'Refusing to downgrade FastP2P.'
+            }
+            if ($published.fpversion -ne $fpVersion -or $published.fpsha256 -ne $fpHash -or
+                $published.fpurl -cne "https://file.gldhn.top/file/$fpName" -or !(Test-Path $fpPath) -or
+                (Get-FileHash $fpPath -Algorithm SHA256).Hash -ne $fpHash) {
+              "fp_version=$fpVersion" >> $env:GITHUB_OUTPUT
+              "fp_sha256=$fpHash" >> $env:GITHUB_OUTPUT
+            }
+            Write-Host "FastP2P: $fpVersion; published: $($published.fpversion)"
           }
 
           $hasLocalConfig = (Test-Path "remote-config\nodes-v1.json") -or
@@ -177,7 +201,7 @@ jobs:
 
   publish:
     needs: check
-    if: needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true' || needs.check.outputs.config_update == 'true'
+    if: needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true' || needs.check.outputs.fp_version != '' || needs.check.outputs.config_update == 'true'
     runs-on: windows-latest
     environment: release
     permissions:
@@ -261,7 +285,7 @@ jobs:
         run: .\scripts\Publish-RemoteConfig.ps1 -UrlfileRoot urlfile-repo -Version "${{ needs.check.outputs.app_version }}" -BootstrapOnly
 
       - name: Initialize update metadata
-        if: needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true'
+        if: needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true' || needs.check.outputs.fp_version != ''
         shell: pwsh
         run: |
           $updatePath = "urlfile-repo\file\json\update.json"
@@ -303,6 +327,30 @@ jobs:
           $update.ophash = "${{ steps.core_package.outputs.md5 }}"
           $update | ConvertTo-Json -Compress | Set-Content $updatePath -NoNewline
 
+      - name: Update FastP2P
+        if: needs.check.outputs.fp_version != ''
+        shell: pwsh
+        env:
+          FP_VERSION: ${{ needs.check.outputs.fp_version }}
+          FP_SHA256: ${{ needs.check.outputs.fp_sha256 }}
+        run: |
+          $name = 'fastp2p-windows-x86_64.exe'
+          $path = "urlfile-repo\file\$name"
+          $updatePath = 'urlfile-repo\file\json\update.json'
+          $update = Get-Content $updatePath -Raw | ConvertFrom-Json
+          if ($update.fpversion -and [version]$update.fpversion -gt [version]$env:FP_VERSION) {
+            throw 'A newer FastP2P has already been published.'
+          }
+          $url = "https://github.com/windows0041/fastp2p/releases/download/fastp2p-client-v$env:FP_VERSION/$name"
+          Invoke-WebRequest $url -OutFile $path -MaximumRetryCount 2
+          if ((Get-FileHash $path -Algorithm SHA256).Hash -ne $env:FP_SHA256) { throw 'FastP2P SHA-256 mismatch.' }
+          $update | Add-Member -NotePropertyMembers @{
+            fpversion = $env:FP_VERSION
+            fpurl = "https://file.gldhn.top/file/$name"
+            fpsha256 = $env:FP_SHA256
+          } -Force
+          $update | ConvertTo-Json -Depth 100 -Compress | Set-Content $updatePath -NoNewline
+
       - name: Sync legacy metadata
         if: needs.check.outputs.migration == 'true' && (needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true')
         shell: pwsh
@@ -335,7 +383,7 @@ jobs:
             return
           }
           $configChanged = ([bool](git -C urlfile-repo diff --cached --name-only -- file/json/nodes-v1.json file/json/tunnel-presets-v1.json file/json/releases-v1.json file/releases file/json/preset.json)).ToString().ToLower()
-          git -C urlfile-repo commit -m "发布更新 app=${{ needs.check.outputs.app_update }} core=${{ needs.check.outputs.core_update }} config=$configChanged"
+          git -C urlfile-repo commit -m "发布更新 app=${{ needs.check.outputs.app_update }} core=${{ needs.check.outputs.core_update }} fastp2p=${{ needs.check.outputs.fp_version }} config=$configChanged"
           if ($LASTEXITCODE -ne 0) { throw "Failed to commit changes in urlfile-repo." }
           git -C urlfile-repo remote set-url origin "https://x-access-token:$env:URLFILE_TOKEN@github.com/Guailoudou/urlfile.git"
           git -C urlfile-repo push origin main

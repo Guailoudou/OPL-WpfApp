@@ -450,7 +450,7 @@ namespace OPL_WpfApp
         private void UnAutoup_op(object sender, RoutedEventArgs e)
         {
             MessageBoxResult result = MessageBox.Show(
-                "你确定要关闭 openp2p 文件校验吗，你需要知道你在做什么，如果你不了解这个的作用请不用动他！！!",
+                "关闭后将不再自动校验和更新已安装的 OpenP2P 和 FastP2P 核心。确定关闭吗？",
                 "警告",
                 MessageBoxButton.OKCancel,
                 MessageBoxImage.Question); 
