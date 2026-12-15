@@ -586,6 +586,12 @@
                                     <TextBlock Text="复制日志" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
+                            <Button x:Name="ExportLogButton" Click="ExportLog" Height="34" Padding="12,0" Margin="8,0,0,0" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.ArrowExportLtr_20_Regular}" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="导出日志" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
                     </Grid>
 
@@ -1036,7 +1042,7 @@
                             </Border>
 
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <WrapPanel VerticalAlignment="Center">
                                     <TextBlock Text="OpenP2P Launcher" FontSize="19" FontWeight="SemiBold"
                                                Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"/>
                                     <Border Style="{StaticResource BadgePillStyle}" Margin="10,2,0,0" Padding="8,2">
@@ -1044,7 +1050,7 @@
                                                    FontFamily="{StaticResource AppMonoFontFamily}"
                                                    Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
                                     </Border>
-                                </StackPanel>
+                                </WrapPanel>
                                 <TextBlock Text="简洁易用的 P2P 游戏联机与虚拟组网启动器 · 基于 OpenP2P 与 EasyTier"
                                            Style="{StaticResource CaptionStyle}" Margin="0,3,0,0"/>
                             </StackPanel>
@@ -1054,6 +1060,13 @@
                                     <StackPanel Orientation="Horizontal">
                                         <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.ChatMultiple_20_Regular}" FontSize="14" Margin="0,0,5,0" VerticalAlignment="Center"/>
                                         <TextBlock Text="加入QQ群" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Click="OpenCreditLink_Click" Tag="https://t.me/+uEoNj3zpCGJhNjhl" ToolTip="加入 Telegram 交流群"
+                                        Height="32" Padding="11,0" Margin="0,0,6,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Send_20_Regular}" FontSize="14" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="加入TG群" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
                                 <Button Click="OpenMe" Height="32" Padding="11,0" Margin="0,0,6,0">
@@ -1078,7 +1091,6 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="版本与维护工具" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center"/>
                         <Button Grid.Column="1" x:Name="ReleaseNotesButton" Click="OpenReleaseNotes_Click"
@@ -1089,13 +1101,7 @@
                                 <TextBlock Text="更新日志" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button Grid.Column="2" x:Name="ExportLogButton" Click="ExportLog" Height="32" Padding="12,0" Margin="0,0,8,0">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.ArrowExportLtr_20_Regular}" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="导出日志" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-                        <Button Grid.Column="3" x:Name="ResetProgramButton" Click="ResetUID_Button_Click"
+                        <Button Grid.Column="2" x:Name="ResetProgramButton" Click="ResetUID_Button_Click"
                                 Height="32" Padding="12,0" Style="{StaticResource DangerButtonStyle}"
                                 ToolTip="重置 UID 并删除全部隧道配置">
                             <StackPanel Orientation="Horizontal">
