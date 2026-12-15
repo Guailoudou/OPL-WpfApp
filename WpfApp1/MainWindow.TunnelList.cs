@@ -227,6 +227,7 @@ namespace OPL_WpfApp
                 return;
             }
 
+            UID.Text = LocalUid;
             listBox.Items.Clear();
             iplink.Clear();
             int index = 0;
@@ -377,23 +378,19 @@ namespace OPL_WpfApp
                 MessageBoxButton.OKCancel,
                 MessageBoxImage.Question);
             if (result == MessageBoxResult.OK)
-            {
-                userData.ResetUID();
-                TextBox UIDTextBox = (TextBox)this.FindName("UID");
-                UIDTextBox.Text = userData.UID;
-                sjson.newjson(userData);
-                MessageBox.Show("已重置 UID，新的 UID 为：" + userData.UID, "提示");
-                Relist();
-            }
-            else if (result == MessageBoxResult.Cancel)
-            {
-                return;
-            }
+                ResetNodeUid();
+        }
+
+        private void ResetNodeUid()
+        {
+            sjson.newjson();
+            Relist();
+            MessageBox.Show("已重置 UID，新的 UID 为：" + LocalUid, "提示");
         }
 
         private void CopyUID_Button_Click(object sender, RoutedEventArgs e)
         {
-            if(Copy_text(UID.Text))
+            if(Copy_text(LocalUid))
                 MessageBox.Show("复制成功", "提示");
         }
 
@@ -455,19 +452,9 @@ namespace OPL_WpfApp
             {
                 if(pastedText=="") throw new ArgumentException("无效码");
                 var connections = ConnectionParser.ParseConnections(pastedText);
-                sjson.getjson();
-                sjson.Alloff();
-                sjson.clearoindex();
-                foreach (var conn in connections)
-                {
-                    string type = conn.Protocol;
-                    if (type == "1") type = "tcp";
-                    if (type == "2") type = "udp";
-                    string uid = conn.UID;
-                    int port = conn.Port;
-                    int cport = conn.CPort;
-                    sjson.Add1link(type,uid,port,cport);
-                }
+                if (!sjson.getjson()) throw new InvalidOperationException("无法读取当前配置。");
+                sjson.PrepareConnections(connections);
+                sjson.Save();
                 Relist();
                 MessageBox.Show("已将列表状态同步连接码", "提示");
             }

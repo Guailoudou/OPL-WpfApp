@@ -19,30 +19,27 @@ namespace userdata
         internal const string DefaultServerHost = "api.openp2p.cn";
         int Ologv = 1; //openp2p日志等级
         public Config config;
-        List<int> oindex = new List<int>();
         public json()
         {
             string absolutePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "config.json");
             if (!File.Exists(absolutePath))
-            {
-                UserData userData = new UserData();
-                userData.ResetUID();
-                newjson(userData);
-            }
+                newjson();
             else
-            {
                 getjson();
-            }
         }
-        public void newjson(UserData userData) //创建无app配置
+
+        private static string GenerateUid() => Guid.NewGuid().ToString("N").Substring(0, 16);
+
+        public void newjson() //创建无app配置
         {
-            Logger.Log("[执行]创建新的配置-UID:" + userData.UID);
+            string uid = GenerateUid();
+            Logger.Log("[执行]创建新的配置-UID:" + uid);
             config = new Config
             {
                 Network = new Network
                 {
                     Token = 11602319472897248650UL,
-                    Node = userData.UID,
+                    Node = uid,
                     User = "gldoffice",
                     ShareBandwidth = 10,
                     ServerHost = DefaultServerHost,
@@ -78,51 +75,32 @@ namespace userdata
             }
                 
         }
-        public void clearoindex()
+        // 先在内存中准备规则，启动前的确认弹窗通过后再保存。
+        public void PrepareConnections(List<ConnectionInfo> connections)
         {
-            oindex.Clear();
-        }
-        public bool Add1link(string type, string uid, int port,int cport)  
-        {
-            
-            int index = Finduid(uid,type);
-            if (index != -1)
+            foreach (var conn in connections)
             {
-                config.Apps[index].DstPort = port;
-                if(cport!=0)config.Apps[index].SrcPort = cport;
-                config.Apps[index].Enabled = 1;
-                oindex.Add(index);
-                Save();
+                if (string.IsNullOrWhiteSpace(conn.UID) || string.Equals(conn.UID.Trim(), config.Network.Node, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("请输入其他设备的 UID，不能连接本机。");
+                if (conn.CPort < 0 || conn.CPort > 65535)
+                    throw new ArgumentException("本地端口应在 1 到 65535 之间。");
             }
-            else
+
+            foreach (var app in config.Apps)
+                if (app != null) app.Enabled = 0;
+            foreach (var conn in connections)
             {
-                if (newapp(uid, port, type, cport)) { 
-                    index = config.Apps.Count-1 ;
-                    oindex.Add(index);
-                }
-                else
+                string protocol = conn.Protocol == "2" ? "udp" : "tcp";
+                var app = config.Apps.Find(a => a != null && a.Enabled == 0 && a.PeerNode == conn.UID && a.Protocol == protocol);
+                if (app == null)
                 {
-                    return false;
+                    app = CreateApp(conn.UID, conn.Port, protocol, conn.CPort, "自定义");
+                    config.Apps.Add(app);
                 }
+                app.DstPort = conn.Port;
+                if (conn.CPort != 0) app.SrcPort = conn.CPort;
+                app.Enabled = 1;
             }
-            return true;
-        }
-        public int Finduid(string uid,string type)
-        {
-            int index = 0;
-            if (config.Apps == null)
-            {
-                return -1;
-            }
-            foreach (App app in config.Apps)
-            {
-                if (app.PeerNode==uid && app.Protocol==type && !oindex.Contains(index))
-                {
-                    return index;
-                }
-                index++;
-            }
-            return -1;
         }
         public void Setshare(int n)
         {
@@ -131,7 +109,7 @@ namespace userdata
         }
         public bool newapp(string sUID,int sport, string type,int cport=0,string appname="自定义")
         {
-            if (sUID == config.Network.Node)
+            if (string.Equals(sUID?.Trim(), config.Network.Node, StringComparison.OrdinalIgnoreCase))
             {
                 Logger.Log("[错误]自己连自己？");
                 MessageBox.Show("不能自己连自己啊！！这无异于试图左脚踩右脚升天！！如果是别人连配置文件一起发你导致的，请在关于页面右上角点击重置按钮，以重新获取新的UID", "错误");
@@ -141,7 +119,6 @@ namespace userdata
             }
             if (cport == 0) cport = sport;
             Logger.Log("[执行]创建新的隧道"+sUID+":"+sport+"--"+type+">>"+cport);
-            int enabled = 1;
 
             if (config.Apps != null)
                 foreach (App apps in config.Apps)
@@ -152,31 +129,27 @@ namespace userdata
                     }
                 }
 
-            App app = new App
+            config.Apps.Add(CreateApp(sUID, sport, type, cport, appname));
+            Save();
+            return true;
+        }
+
+        private static App CreateApp(string sUID, int sport, string type, int cport, string appname)
+        {
+            return new App
             {
                 AppName = appname,
                 PeerNode = sUID,
                 Whitelist = "",
                 Protocol = type,
-                SrcPort = cport,
+                SrcPort = cport == 0 ? sport : cport,
                 DstPort = sport,
                 DstHost = "localhost",
-                Enabled = enabled,
+                Enabled = 1,
                 PeerUser = "",
                 RelayNode = ""
 
             };
-            if (config.Apps != null)
-                config.Apps.Add(app);
-            else
-            {
-
-                config.Apps = new List<App> { 
-                    app
-                };
-            }
-            Save();
-            return true;
         }
         //public void ReSetToken()
         //{
@@ -247,7 +220,7 @@ namespace userdata
             config.Apps[index].Enabled = 0;
             Save();
         }
-        public void getjson() //读取配置
+        public bool getjson() //读取配置
         {
             string absolutePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "config.json");
             try
@@ -257,13 +230,13 @@ namespace userdata
                 if (loadedConfig == null)
                 {
                     Logger.Log("[错误]配置文件内容为空，保留当前配置", "错误");
-                    return;
+                    return false;
                 }
 
                 if (loadedConfig.Network == null)
                 {
                     Logger.Log("[错误]配置文件缺少网络配置，保留当前配置", "错误");
-                    return;
+                    return false;
                 }
 
                 if (loadedConfig.Apps == null)
@@ -271,12 +244,15 @@ namespace userdata
 
                 config = loadedConfig;
 
-                //if (config.LogLevel != Ologv)
-                //{
-                //    config.LogLevel = Ologv;
-                //    Save();
-                //}
-
+                string uid = config.Network.Node?.Trim();
+                if (string.IsNullOrEmpty(uid) || string.Equals(uid, "auto", StringComparison.OrdinalIgnoreCase))
+                    uid = GenerateUid();
+                if (config.Network.Node != uid)
+                {
+                    config.Network.Node = uid;
+                    Save();
+                }
+                return true;
             }
             catch (JsonException je)
             {
@@ -287,7 +263,11 @@ namespace userdata
             {
                 Logger.Log($"[错误]读取配置文件失败，保留当前配置：{ioe.Message}", "错误");
             }
-
+            catch (UnauthorizedAccessException ex)
+            {
+                Logger.Log($"[错误]配置文件访问失败：{ex.Message}", "错误");
+            }
+            return false;
         }
        
     }

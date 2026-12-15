@@ -18,7 +18,8 @@ namespace OPL_WpfApp
     /// </summary>
     public partial class MainWindow_opl : Window
     {
-        public UserData userData;
+        private string runningNodeUid;
+        private string LocalUid => runningNodeUid ?? sjson?.config?.Network?.Node;
         json sjson;
         tunnel tunnel = new tunnel();
         private etstart ets;
@@ -49,7 +50,6 @@ namespace OPL_WpfApp
             WindowHelper.CenterOnScreen(this);
             Logger logger = new Logger(richOutput);
 
-            userData = new userdata.UserData();
             sjson = new userdata.json();
             if (sjson.config == null || sjson.config.Network == null)
             {
@@ -57,7 +57,6 @@ namespace OPL_WpfApp
                 return;
             }
 
-            this.DataContext = userData;
             OperatingSystem os = Environment.OSVersion;
             Version vers = os.Version;
             Logger.Log($"[信息] 程序启动，当前版本：{AppVersion.Display}，系统版本：{vers}");
@@ -77,7 +76,6 @@ namespace OPL_WpfApp
             _ = LoadSponsorsAsync();
 
             Relist();
-            UID.Text = sjson.config.Network.Node;
             share.Text = sjson.config.Network.ShareBandwidth.ToString();
             ver.Content = AppVersion.Display;
             AboutVersionText.Text = AppVersion.Display;

@@ -39,12 +39,10 @@ namespace Tunnel
         {
             if (File.Exists(wgkeyfilePath)) Read();
             Logger.Log($"Building config {address}||{port}");
-            int max = wgkeys.Count;
-            if (max < address)
-            {
-                MessageBox.Show($"id值 {address} 不行，目前最大{max}，且一定不可和其他人重复");
-                return "err";
-            }
+            if (wgkeys == null || wgkeys.Count == 0)
+                throw new InvalidOperationException("组网密钥尚未就绪，请等待下载完成后重试。");
+            if (address < 1 || address > wgkeys.Count)
+                throw new ArgumentException($"组网 ID 应在 1 到 {wgkeys.Count} 之间，且不能与其他成员重复。");
             string Interface = $"[Interface]\r\nPrivateKey = {wgkeys[address-1].PrivateKey}\r\nAddress = {wgkeys[address-1].Address}\r\nDNS = 223.5.5.5,8.8.8.8\r\nPostUp = powershell -Command \"Set-NetIPInterface -InterfaceAlias 'WireGuard' -MulticastForwarding Enabled\"\r\n";
             string Peers = "";
             int i = 0;

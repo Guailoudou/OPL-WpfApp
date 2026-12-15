@@ -29,8 +29,10 @@ namespace OPL_WpfApp.minui
     public partial class Mult : Window
     {
         Multicast multicast = new Multicast();
-        public Mult()
+        private readonly string nodeUid;
+        public Mult(string nodeUid)
         {
+            this.nodeUid = nodeUid;
             InitializeComponent();
             WindowHelper.CenterOnScreen(this);
             this.Closing += ClosingMult;
@@ -91,9 +93,7 @@ namespace OPL_WpfApp.minui
                 MessageBox.Show("端口号不合法，请输入数字", "错误", MessageBoxButton.OK);
                 return;
             }
-            UserData userData = new UserData();
-            string UID = userData.UID;
-            string output = $"{UID}:{port}";
+            string output = $"{nodeUid}:{port}";
             if (MainWindow_opl.Copy_text(output))
                 MessageBox.Show("已经复制快捷联机码，请粘贴给需要连接的好友", "提示");
             this.Close();

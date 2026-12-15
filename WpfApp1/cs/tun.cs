@@ -20,11 +20,11 @@ public class tunnel
     private readonly string configFile = Path.Combine(userDirectory, "opltun.conf");
     private Tunnel.Ringlogger log;
     private readonly string logFile = Path.Combine(userDirectory, "log.bin");
-    private string config = "";
+
     private volatile bool threadsRunning;
     private volatile bool isRunning = false;
     private Label tunspeed;
-    tunconfig tunconfig = new tunconfig();
+    private readonly tunconfig tunconfig = new tunconfig();
     public void csh(Label tunspeed)
     {
         this.tunspeed = tunspeed;
@@ -35,60 +35,48 @@ public class tunnel
         new Updata(Net.Getmirror("https://file.gldhn.top/file/dll/tunnel.dll"), "tunnel.dll", AppDomain.CurrentDomain.BaseDirectory);
         new Updata(Net.Getmirror("https://file.gldhn.top/file/dll/wireguard.dll"), "wireguard.dll", AppDomain.CurrentDomain.BaseDirectory);
     }
-    public void OpenTunnel(Button button,int id,int port)
+    public string BuildConfig(int id, int port) => tunconfig.buildconfig(id == 1, port, id);
+
+    public bool OpenTunnel(string config)
     {
-        if (!isRunning) { 
-            config = tunconfig.buildconfig(id == 1 ? true : false, port,id);
-            if(config=="err") return;
-            try
-                {
-                
-                    threadsRunning = true;
-                    isRunning = true;
-                    if(button.Content.ToString() == "连接网络") button.Content = "断开连接";
-                    else button.Content = "关闭网络";
-                    transferUpdateThread = new Thread(new ThreadStart(tailTransfer));
-                    transferUpdateThread.Start();
-                    using (FileStream stream = new FileStream(configFile, FileMode.Create, FileAccess.Write))
-                    using (StreamWriter writer = new StreamWriter(stream))
-                    {
-                        writer.Write(config);
-                    }
-                    Service.Add(configFile, true);
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log(ex.Message);
-                    isRunning = false;
-                }
-            }
-        else {
-            try
-            {
-                threadsRunning = false;
-                isRunning = false;
-                if (button.Content.ToString() == "断开连接") button.Content = "连接网络";
-                else button.Content = "创建/开启网络";
-                transferUpdateThread.Interrupt();
-                try { transferUpdateThread.Join(); } catch { }
-                Tunnel.Service.Remove(configFile, true);
-                try { File.Delete(configFile); } catch { }
-            }
-            catch (Exception ex)
-            {
-                Logger.Log(ex.Message);
-                try { File.Delete(configFile); } catch { }
-            }
+        try
+        {
+            File.WriteAllText(configFile, config);
+            Service.Add(configFile, true);
+            isRunning = true;
+            threadsRunning = true;
+            transferUpdateThread = new Thread(tailTransfer);
+            transferUpdateThread.Start();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            CloseTunnel();
+            Logger.Log(ex.Message);
+            MessageBox.Show("无法启动组网服务：" + ex.Message, "组网失败");
+            return false;
         }
     }
-    public bool getruning()
+
+    public void CloseTunnel()
     {
-        return isRunning;
+        threadsRunning = false;
+        try
+        {
+            if (transferUpdateThread?.IsAlive == true)
+            {
+                transferUpdateThread.Interrupt();
+                transferUpdateThread.Join();
+            }
+            if (isRunning) Service.Remove(configFile, true);
+        }
+        catch (Exception ex) { Logger.Log(ex.Message); }
+        isRunning = false;
+        try { File.Delete(configFile); }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Logger.Log(ex.Message); }
     }
-    public void SetConfig(string config)
-    {
-        this.config = config;
-    }
+
+    public bool getruning() => isRunning;
 
     private void tailTransfer()
     {
@@ -125,7 +113,7 @@ public class tunnel
                     rx += peer.RxBytes;
                     tx += peer.TxBytes;
                 }
-                tunspeed.Dispatcher.Invoke(() =>
+                tunspeed.Dispatcher.InvokeAsync(() =>
                 {
                     tunspeed.Content = String.Format("{0} RX, {1} TX", rx, tx);
                 });

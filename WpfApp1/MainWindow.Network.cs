@@ -19,93 +19,62 @@ namespace OPL_WpfApp
     /// </summary>
     public partial class MainWindow_opl : Window
     {
-        private void Opentun(object sender, RoutedEventArgs e)
-        {
-            if (tunbutton.Content.ToString() == "创建/开启网络" && on)
-            {
-                MessageBox.Show("程序在运行，禁止操作!", "警告");
-                return;
-            }
-            if (!on && OpenDate.AddSeconds(1) > DateTime.Now && OpenDate != null)
-            {
-                MessageBox.Show("操作太频繁，请稍后再试 (请至少间隔 1s，防止出现 BUG)", "警告");
-                return;
-            }
-            if (!tunnel.getruning() && GetOpenP2pExecutable(ServersCombo.SelectedItem as OpenP2pNode) == null)
-                return;
+        private int virtualNetworkId;
 
-            int port = 25674;
-            string linkcode = $"2:{userData.UID}:{port}:{port}";
-            if (tunbutton.Content.ToString() == "创建/开启网络")
+        private void Opentun(object sender, RoutedEventArgs e) => ToggleVirtualNetwork(true);
+        private void jointun(object sender, RoutedEventArgs e) => ToggleVirtualNetwork(false);
+
+        private void ToggleVirtualNetwork(bool host)
+        {
+            if (tunnel.getruning())
             {
-                tunjoinbutton.IsEnabled = false;
-                port = int.Parse(tunport.Text.Replace(" ", ""));
-                if (Copy_text(linkcode))
-                    MessageBox.Show($"复制成功：连接码 {linkcode} \n请将该内容粘贴给要进行组网的人添加", "提示");
+                Strapp();
+                return;
             }
-            else
+            if (on)
             {
-                tunjoinbutton.IsEnabled = true;
+                MessageBox.Show("请先关闭正在运行的隧道。", "提示");
+                return;
             }
-            tunnel.OpenTunnel(tunbutton, 1, port);
-            iptext.Text = "10.0.23.1";
-            
-            sjson.getjson();
-            sjson.Alloff();
-            Strapp();
+            int id = 1;
+            if (!host && (!int.TryParse(tunip.Text, out id) || id < 2))
+            {
+                MessageBox.Show("组网成员 ID 必须是大于等于 2 的整数。", "提示");
+                return;
+            }
+            Strapp(networkId: id);
         }
 
-        private void jointun(object sender, RoutedEventArgs e)
+        private userdata.App PrepareVirtualNetwork(int id, bool restarting)
         {
-            if (tunjoinbutton.Content.ToString() == "连接网络" && on)
+            if (id == 1)
             {
-                MessageBox.Show("程序在运行，禁止操作!", "警告");
-                return;
+                if (!int.TryParse(tunport.Text, out int port) || port < 1 || port > 65535)
+                    throw new ArgumentException("组网端口应在 1 到 65535 之间。");
+                sjson.PrepareConnections(new List<ConnectionInfo>());
+                return new userdata.App { SrcPort = port };
             }
-            if (!on && OpenDate.AddSeconds(1) > DateTime.Now && OpenDate != null)
-            {
-                MessageBox.Show("操作太频繁，请稍后再试 (请至少间隔 1s，防止出现 BUG)", "警告");
-                return;
-            }
-            string linkcode = tunlink.Text.Replace(" ", "");
-            if (linkcode == "")
-            {
-                MessageBox.Show("请输入连接码", "提示");
-                return;
-            }
-            int id = 2;
-            int cport = 25674;
-            if (tunjoinbutton.Content.ToString() == "连接网络")
-            {
-                if (GetOpenP2pExecutable(ServersCombo.SelectedItem as OpenP2pNode) == null)
-                    return;
+            if (!restarting)
+                sjson.PrepareConnections(ConnectionParser.ParseConnections(tunlink.Text.Replace(" ", "")));
+            var udp = sjson.config.Apps.Find(a => a != null && a.Enabled != 0 && a.Protocol == "udp");
+            if (udp == null) throw new ArgumentException("请填写房主提供的 UDP 组网连接码。");
+            return udp;
+        }
 
-                tunbutton.IsEnabled = false;
-                id = int.Parse(tunip.Text.Replace(" ", ""));
-                cport = int.Parse(tunport.Text.Replace(" ", ""));
-                var connections = ConnectionParser.ParseConnections(linkcode);
-                sjson.getjson();
-                sjson.Alloff();
-                sjson.clearoindex();
-                foreach (var conn in connections)
-                {
-                    string type = conn.Protocol;
-                    if (type == "1") type = "tcp";
-                    if (type == "2") type = "udp";
-                    string uid = conn.UID;
-                    int port = conn.Port;
-                    cport = conn.CPort;
-                    if (!sjson.Add1link(type, uid, port, cport)) return;
-                }
-                Relist();
-            }
-            else
-            {
-                tunbutton.IsEnabled = true;
-            }
-            tunnel.OpenTunnel(tunjoinbutton, id, cport);
+        private void ShowVirtualNetwork(int id, int port, bool restarting)
+        {
+            tunbutton.IsEnabled = id == 1;
+            tunjoinbutton.IsEnabled = id != 1;
+            if (id == 1) tunbutton.Content = "关闭网络";
+            else tunjoinbutton.Content = "断开连接";
             iptext.Text = $"10.0.23.{id}";
-            Strapp();
+            if (id != 1) return;
+
+            bool portChanged = tunport.Text != port.ToString();
+            tunport.Text = port.ToString();
+            string linkcode = $"2:{LocalUid}:{port}:{port}";
+            if ((!restarting || portChanged) && Copy_text(linkcode))
+                MessageBox.Show($"复制成功：连接码 {linkcode} \n请将该内容粘贴给要进行组网的人添加", "提示");
         }
 
         private void copytunip(object sender, RoutedEventArgs e)
@@ -116,7 +85,7 @@ namespace OPL_WpfApp
 
         private void crearEtNet(object sender, RoutedEventArgs e)
         {
-            StartEasyTier(UID.Text,true);
+            StartEasyTier(LocalUid, true);
         }
 
         private void joinEtNet(object sender, RoutedEventArgs e)

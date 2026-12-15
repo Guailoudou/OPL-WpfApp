@@ -695,12 +695,7 @@ namespace OPL_WpfApp
                 MessageBoxImage.Question);
                 if (result == MessageBoxResult.OK)
                 {
-                    userData.ResetUID();
-                    TextBox UIDTextBox = (TextBox)this.FindName("UID");
-                    UIDTextBox.Text = userData.UID;
-                    sjson.newjson(userData);
-                    MessageBox.Show("已重置 UID，新的 UID 为：" + userData.UID, "提示");
-                    Relist();
+                    ResetNodeUid();
                 }
                 set.settings.csproduct = newuuid;
             }

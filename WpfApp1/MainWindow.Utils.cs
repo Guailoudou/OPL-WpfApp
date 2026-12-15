@@ -283,7 +283,7 @@ namespace OPL_WpfApp
 
         private void Multput(object sender, RoutedEventArgs e)
         {
-            minui.Mult mult = new minui.Mult();
+            minui.Mult mult = new minui.Mult(LocalUid);
             mult.Owner = this;
             mult.Topmost = true;
             mult.ShowDialog();

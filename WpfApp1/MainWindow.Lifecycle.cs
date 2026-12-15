@@ -39,7 +39,7 @@ namespace OPL_WpfApp
             {
                 _startupChecksStarted = true;
                 TelemetryService.Instance.StartPresence(
-                    () => userData?.UID,
+                    () => LocalUid,
                     () => (ServersCombo?.SelectedItem as OpenP2pNode)?.Id ?? PreferredNodeId ?? sjson?.config?.Network?.ServerHost);
                 _ = RunPostStartupChecksAsync();
             }
@@ -98,11 +98,6 @@ namespace OPL_WpfApp
             ClearGlobalError();
             StopOpenP2pProcess(intentional: true);
             TelemetryService.Instance.SendOfflineBestEffort();
-            if (tunbutton.Content.ToString() != "创建/开启网络" || tunjoinbutton.Content.ToString() != "连接网络")
-            {
-                tunnel.OpenTunnel(tunjoinbutton, 1, 1);
-            }
-
             ets?.Stop();
             CleanLogOnExit();
             base.OnClosed(e);

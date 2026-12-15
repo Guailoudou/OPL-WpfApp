@@ -50,12 +50,11 @@ namespace OPL_WpfApp
         private long _processGeneration;
         private volatile bool _stoppingProcess;
         private bool fsterto;
-        private int fsterton;
         private int _autoRestartAttempts;
 
         private void Button_Click_open(object sender, RoutedEventArgs e) => Strapp();
 
-        private void Strapp(bool isSys = false)
+        private void Strapp(bool isSys = false, int networkId = 0)
         {
             if (eton)
             {
@@ -77,9 +76,9 @@ namespace OPL_WpfApp
 
             try
             {
-                if (process != null && !process.HasExited)
+                if (on || (process != null && !process.HasExited))
                 {
-                    if (!isSys && _activeCoreIsFastP2p)
+                    if (!isSys && _activeCoreIsFastP2p && process != null && !process.HasExited)
                         ReportManualFastP2pStop();
                     StopOpenP2pProcess(intentional: true);
                     return;
@@ -93,13 +92,14 @@ namespace OPL_WpfApp
             }
 
             if (!isSys)
-            {
                 _autoRestartAttempts = 0;
-                fsterton = 0;
-            }
 
             var node = ServersCombo.SelectedItem as OpenP2pNode;
-            sjson.getjson();
+            if (!sjson.getjson())
+            {
+                MessageBox.Show("无法读取当前配置，请检查 bin\\config.json。", "启动失败");
+                return;
+            }
             string executable = GetOpenP2pExecutable(node);
             if (executable == null)
                 return;
@@ -107,9 +107,22 @@ namespace OPL_WpfApp
             bool isFastP2p = node != null && node.UsesFastP2pCore;
             string processArguments = null;
             List<userdata.App> convertedFastP2pApps = null;
+            userdata.App networkPort = null;
+            string networkConfig = null;
 
             try
             {
+                if (networkId != 0)
+                    networkPort = PrepareVirtualNetwork(networkId, isSys);
+                if (!LocalPorts.Check(sjson.config, isFastP2p, networkId == 1 ? networkPort : null,
+                    ConfirmPortChanges, out bool changed))
+                {
+                    Relist();
+                    return;
+                }
+
+                if (networkId != 0)
+                    networkConfig = tunnel.BuildConfig(networkId, networkPort.SrcPort);
                 if (isFastP2p)
                 {
                     ulong fpToken = FastP2pSupport.ResolveToken();
@@ -120,10 +133,15 @@ namespace OPL_WpfApp
                 {
                     sjson.SetServer(node);
                 }
+                if ((changed || networkId != 0) && (isFastP2p || node == null))
+                    sjson.Save();
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException ||
+                                       ex is ArgumentException || ex is System.Net.Sockets.SocketException)
             {
-                Logger.Log("[错误] 无法写入节点配置：" + ex.Message);
+                Relist();
+                Logger.Log("[错误] 启动失败：" + ex.Message);
+                MessageBox.Show(ex.Message, "启动失败");
                 return;
             }
 
@@ -132,7 +150,19 @@ namespace OPL_WpfApp
             ResetFastP2pFailCapture();
 
             if (!Open(executable, processArguments, isFastP2p))
+            {
+                Relist();
                 return;
+            }
+
+            runningNodeUid = sjson.config.Network.Node;
+            if (networkId != 0 && !tunnel.OpenTunnel(networkConfig))
+            {
+                StopOpenP2pProcess(intentional: true);
+                Relist();
+                return;
+            }
+            virtualNetworkId = networkId;
 
             bool hasEnabledTunnels = isFastP2p
                 ? (convertedFastP2pApps != null && convertedFastP2pApps.Count > 0)
@@ -156,6 +186,14 @@ namespace OPL_WpfApp
             long currentGen = Interlocked.Read(ref _processGeneration);
             StartConnectTimeoutWatchdog(currentGen);
             Relist();
+            if (networkId != 0) ShowVirtualNetwork(networkId, networkPort.SrcPort, isSys);
+        }
+
+        private static bool ConfirmPortChanges(string suggestions)
+        {
+            return MessageBox.Show("以下本地端口已被占用、重复或不可用，建议改为附近的可用端口。\n\n" +
+                suggestions + "\n\n远程目标端口保持不变。点击「确定」保存并启动，点击「取消」保留原配置并停止启动。",
+                "本地端口冲突", MessageBoxButton.OKCancel, MessageBoxImage.Warning) == MessageBoxResult.OK;
         }
 
         private string GetOpenP2pExecutable(OpenP2pNode node)
@@ -381,6 +419,15 @@ namespace OPL_WpfApp
             Multicast.Stop();
 
             bool wasRunning = on || process != null;
+            if (tunnel.getruning())
+            {
+                tunnel.CloseTunnel();
+                tunbutton.Content = "创建/开启网络";
+                tunjoinbutton.Content = "连接网络";
+            }
+            virtualNetworkId = 0;
+            runningNodeUid = null;
+            UID.Text = LocalUid;
             process = null;
             fsterto = false;
             _activeCoreIsFastP2p = false;
@@ -406,6 +453,7 @@ namespace OPL_WpfApp
 
         private void HandleUnexpectedProcessExit(int exitCode)
         {
+            int networkId = virtualNetworkId;
             StopOpenP2pProcess(intentional: false);
             Logger.Log($"主程序 openp2p 意外退出（退出码 {exitCode}），请查看日志或网络状态", "错误");
 
@@ -424,15 +472,15 @@ namespace OPL_WpfApp
             _autoRestartAttempts++;
             Logger.Log($"将在 {delayMs / 1000}s 后自动重新启动（第 {_autoRestartAttempts}/{MaxAutoRestartAttempts} 次）...");
             ShowGlobalError($"OpenP2P 异常退出（退出码 {exitCode}），{delayMs / 1000}s 后自动重启");
-            ScheduleRestart(delayMs);
+            ScheduleRestart(delayMs, networkId);
         }
 
-        private void ScheduleRestart(int delayMs)
+        private void ScheduleRestart(int delayMs, int networkId)
         {
             CancelPendingRestart();
             var cts = new CancellationTokenSource();
             _restartCts = cts;
-            _ = RestartAfterDelayAsync(delayMs, cts.Token);
+            _ = RestartAfterDelayAsync(delayMs, networkId, cts.Token);
         }
 
         private void CancelPendingRestart()
@@ -495,7 +543,7 @@ namespace OPL_WpfApp
             ShowGlobalError(bannerMessage, durationSeconds: 0);
         }
 
-        private async Task RestartAfterDelayAsync(int delayMs, CancellationToken token)
+        private async Task RestartAfterDelayAsync(int delayMs, int networkId, CancellationToken token)
         {
             try
             {
@@ -506,7 +554,7 @@ namespace OPL_WpfApp
                 await Dispatcher.InvokeAsync(() =>
                 {
                     if (!token.IsCancellationRequested && !on && !eton)
-                        Strapp(isSys: true);
+                        Strapp(isSys: true, networkId: networkId);
                 });
             }
             catch (TaskCanceledException) { }
@@ -645,7 +693,6 @@ namespace OPL_WpfApp
                         fstert.Fill = StatusConnectedBrush;
                         ServiceStatusText.Text = "服务已连接";
                         fsterto = true;
-                        fsterton = 0;
                         _autoRestartAttempts = 0;
                         ClearGlobalError();
                         TelemetryService.Instance.MarkCurrentRunSucceeded("host", isTunnelEvent: false);
@@ -752,46 +799,13 @@ namespace OPL_WpfApp
         {
             string portLabel = ev.HasPortInfo ? ev.StateKey : "未知端口";
 
-            if (fsterto)
-            {
-                Logger.Log($"[错误]: 本地端口 {portLabel} 被占用，请更换相关本地端口");
-                StopOpenP2pProcess(intentional: true);
-                string msg = $"本地端口 {portLabel} 被占用，请更换本地端口（房主无需启用连接隧道）";
-                if (!ev.HasPortInfo || !ShowTunnelErrorByKey(ev.StateKey, msg, DefaultErrorDisplaySeconds))
-                    ShowGlobalError(msg);
-                ShowAlertAsync(
-                    $"本地端口 {portLabel} 被占用，连接已停止，请更换相关本地端口！\r\n注意：仅连接方需要创建并启用隧道，开房方在无隧道启用状态下启动即可。",
-                    "端口被占用",
-                    MessageBoxImage.Error);
-                return;
-            }
-
-            fsterton++;
-            if (fsterton > 3)
-            {
-                StopOpenP2pProcess(intentional: true);
-                ShowGlobalError("监听端口多次被占用，请排查端口冲突或安全软件");
-                ShowAlertAsync(
-                    "注意，你的计算机可能中病毒了！！\r\n请再尝试一次，如果一直这样根据之前的反馈统计情况，如果你每次打开都弹出该窗口，你的计算机极有可能中病毒了，有黑客正在监视你的计算机网络数据，请立即尝试使用杀毒软件\r\n请尝试使用杀毒软件进行全盘查杀，或使用 卡巴斯基病毒清除工具、360 系统急救箱或火绒恶性木马专杀工具\r\n等工具进行查杀",
-                    "警告",
-                    MessageBoxImage.Hand);
-                return;
-            }
-
-            Logger.Log($"[错误]: 本地端口 {portLabel} 被占用，当前为监听连接端口，正在尝试切换端口并重启");
-            StopOpenP2pProcess(intentional: false);
-            ShowGlobalError($"监听端口 {portLabel} 被占用，正在切换端口并重启…");
-
-            if (ev.HasPortInfo && sjson?.config?.Network != null && sjson.config.Network.PublicIPPort == ev.Port)
-            {
-                if (sjson.config.Network.PublicIPPort < 5000)
-                    sjson.config.Network.PublicIPPort = 65000;
-                else
-                    sjson.config.Network.PublicIPPort -= 233;
-                sjson.Save();
-            }
-
-            ScheduleRestart(300);
+            // 检查通过后仍可能被其他进程抢占，不能静默改写用户端口。
+            StopOpenP2pProcess(intentional: true);
+            string message = $"本地端口 {portLabel} 监听失败。再次启动时将重新检查并建议可用端口。";
+            Logger.Log("[错误] " + message);
+            if (!ev.HasPortInfo || !ShowTunnelErrorByKey(ev.StateKey, message, DefaultErrorDisplaySeconds))
+                ShowGlobalError(message);
+            ShowAlertAsync(message, "本地端口冲突", MessageBoxImage.Warning);
         }
 
         private void AppendFastP2pRawLog(string rawLine)
@@ -836,7 +850,7 @@ namespace OPL_WpfApp
             if (consent == false)
                 return;
 
-            string nodeUid = userData?.UID ?? sjson?.config?.Network?.Node ?? string.Empty;
+            string nodeUid = LocalUid ?? string.Empty;
             string tunnelsSummary = FastP2pSupport.FormatTunnelsSummary(_activeFastP2pApps);
             string rawLogs = SnapshotFastP2pRawLogs();
             string finalReason = _fastP2pLastFailureHint ?? "stopped_before_connected";

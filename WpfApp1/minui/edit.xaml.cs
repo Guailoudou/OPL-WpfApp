@@ -54,7 +54,13 @@ namespace OPL_WpfApp
             TextBox names = (TextBox)this.FindName("names");
             ComboBox TypeText = (ComboBox)this.FindName("type");
             json json = new json();
-            json.config.Apps[index].PeerNode = SUIDText.Text.Replace(" ", "");
+            string peer = SUIDText.Text.Replace(" ", "").Trim();
+            if (peer.Length == 0 || string.Equals(peer, json.config.Network.Node, StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("请输入其他设备的 UID，不能连接本机。", "提示");
+                return;
+            }
+            json.config.Apps[index].PeerNode = peer;
             json.config.Apps[index].Protocol = TypeText.Text.Replace(" ", "");
             json.config.Apps[index].AppName = names.Text.Replace(" ", "");
             try

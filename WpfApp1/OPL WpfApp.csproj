@@ -330,7 +330,7 @@
     <Compile Include="minui\ReleaseNotesWindow.xaml.cs">
       <DependentUpon>ReleaseNotesWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="cs\UserData.cs" />
+    <Compile Include="cs\LocalPorts.cs" />
     <Page Include="AppColors.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
