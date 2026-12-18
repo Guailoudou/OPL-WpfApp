@@ -139,7 +139,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="220"/>
+                                <ColumnDefinition Width="188"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -147,7 +147,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                                 <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Key_16_Regular}" FontSize="15" Margin="0,0,7,0"
                                              Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
                                 <TextBlock Text="本机 UID" VerticalAlignment="Center" FontWeight="Medium"
@@ -157,7 +157,7 @@
                             <TextBox Grid.Column="1" x:Name="UID" IsReadOnly="True" Text="AAAAAAAAAAAAAAAA"
                                      FontFamily="{StaticResource AppMonoFontFamily}" FontWeight="Medium" VerticalContentAlignment="Center"/>
 
-                            <Button Grid.Column="2" Click="CopyUID_Button_Click" Height="32" Padding="12,0" Margin="8,0,0,0"
+                            <Button Grid.Column="2" Click="CopyUID_Button_Click" Height="32" Padding="11,0" Margin="8,0,0,0"
                                     ToolTip="复制本机 UID 分享给联机好友">
                                 <StackPanel Orientation="Horizontal">
                                     <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Copy_16_Regular}" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
@@ -165,21 +165,32 @@
                                 </StackPanel>
                             </Button>
 
-                            <Border Grid.Column="3" Style="{StaticResource VerticalDividerStyle}" Margin="18,4"/>
+                            <Border Grid.Column="3" Style="{StaticResource VerticalDividerStyle}" Margin="14,4"/>
 
-                            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                                <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Share_16_Regular}" FontSize="15" Margin="0,0,7,0"
+                            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Share_16_Regular}" FontSize="15" Margin="0,0,6,0"
                                              Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
                                 <TextBlock Text="共享带宽" VerticalAlignment="Center" FontWeight="Medium"
                                            Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
                             </StackPanel>
 
                             <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBox x:Name="share" Width="64" TextChanged="share_TextChanged"
+                                <TextBox x:Name="share" Width="56" TextChanged="share_TextChanged"
                                          FontFamily="{StaticResource AppMonoFontFamily}" HorizontalContentAlignment="Center"
                                          VerticalContentAlignment="Center"/>
-                                <TextBlock Text="Mbps" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12.5"
+                                <TextBlock Text="Mbps" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="12.5"
                                            Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Margin="12,0,0,0"
+                                        ToolTip="房主双核兼容模式：未启用任何隧道（纯房主）且使用 OpenP2P 节点时，后台同时挂载 FastP2P 监听，允许切换至 FastP2P 的好友直接连入本机，其他队友无需换节点或断线">
+                                <Border Style="{StaticResource VerticalDividerStyle}" Margin="0,4,14,4"/>
+                                <TextBlock Text="双核兼容" VerticalAlignment="Center" FontWeight="Medium" Margin="0,0,8,0"
+                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                                <CheckBox x:Name="DualCoreHostCompatCheck"
+                                          Style="{StaticResource SwitchCheckBoxStyle}" VerticalAlignment="Center"
+                                          AutomationProperties.Name="房主双核兼容模式"/>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -893,22 +904,6 @@
                                                   SelectionChanged="ServersCombo_SelectionChanged"/>
                                         <TextBlock x:Name="NodesStatusText" Text="正在获取节点…"
                                                    Style="{StaticResource CaptionStyle}" Margin="0,8,0,0"/>
-
-                                        <Border Style="{StaticResource DividerStyle}" Margin="0,12,0,10"/>
-
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Margin="0,0,12,0">
-                                                <TextBlock Text="双核兼容模式（房主并行挂载 FastP2P）" FontWeight="Medium"/>
-                                                <TextBlock Text="使用 OpenP2P 时后台同时挂载 FastP2P 监听，允许切换至 FastP2P 的好友直接连入本机，其他队友无需换节点或断线"
-                                                           Style="{StaticResource CaptionStyle}" LineHeight="18" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                            <CheckBox Grid.Column="1" x:Name="DualCoreHostCompatCheck"
-                                                      Style="{StaticResource SwitchCheckBoxStyle}" VerticalAlignment="Center"/>
-                                        </Grid>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

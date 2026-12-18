@@ -72,7 +72,8 @@ namespace OPL_WpfApp
 
             updateCheck = UpdateService.Default.CheckAsync(set.settings);
             if (FastP2pSupport.IsSupportedPlatform &&
-                (System.IO.File.Exists(FastP2pSupport.ExecutablePath) || set.settings.DualCoreHostCompat))
+                (System.IO.File.Exists(FastP2pSupport.ExecutablePath) ||
+                 (set.settings.DualCoreHostCompat && !HasEnabledOpenP2pTunnels())))
                 _ = PreloadFastP2pCoreAsync();
             var cachedNodes = catalogs.ReadNodes();
             if (cachedNodes != null)

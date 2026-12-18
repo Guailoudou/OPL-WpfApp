@@ -199,7 +199,7 @@ namespace OPL_WpfApp
             StartConnectTimeoutWatchdog(currentGen);
             Relist();
             UpdateFastP2pSuggestWatchdog(currentGen);
-            if (!isFastP2p && networkId == 0 && set.settings.DualCoreHostCompat &&
+            if (!isFastP2p && !hasEnabledTunnels && networkId == 0 && set.settings.DualCoreHostCompat &&
                 FastP2pSupport.IsSupportedPlatform && FastP2pSupport.ResolveToken() != 0UL)
             {
                 _ = StartFastP2pCompanionAsync(currentGen, runningNodeUid);
@@ -476,9 +476,16 @@ namespace OPL_WpfApp
             }
         }
 
+        private bool HasEnabledOpenP2pTunnels()
+        {
+            return sjson?.config?.Apps != null &&
+                   sjson.config.Apps.Exists(a => a != null && a.Enabled != 0);
+        }
+
         private async Task StartFastP2pCompanionAsync(long generation, string nodeUid)
         {
-            if (_isWindowClosing || string.IsNullOrWhiteSpace(nodeUid) || !FastP2pSupport.IsSupportedPlatform)
+            if (_isWindowClosing || string.IsNullOrWhiteSpace(nodeUid) ||
+                !FastP2pSupport.IsSupportedPlatform || HasEnabledOpenP2pTunnels())
                 return;
 
             ulong token = FastP2pSupport.ResolveToken();
@@ -512,6 +519,7 @@ namespace OPL_WpfApp
             await Dispatcher.InvokeAsync(() =>
             {
                 if (_isWindowClosing || !on || _activeCoreIsFastP2p || virtualNetworkId != 0 ||
+                    HasEnabledOpenP2pTunnels() ||
                     generation != Interlocked.Read(ref _processGeneration) ||
                     set?.settings?.DualCoreHostCompat != true)
                     return;

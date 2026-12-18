@@ -578,12 +578,12 @@ namespace OPL_WpfApp
         {
             set.settings.DualCoreHostCompat = true;
             set.Write();
-            Logger.Log("[提示] 已开启双核兼容模式：使用 OpenP2P 节点时将同时挂载 FastP2P 监听，允许 FastP2P 好友直接连入");
+            Logger.Log("[提示] 已开启双核兼容模式：纯房主模式（0 条启用隧道）使用 OpenP2P 节点时将同时挂载 FastP2P 监听，允许 FastP2P 好友直接连入");
             if (FastP2pSupport.IsSupportedPlatform)
             {
-                if (on && !_activeCoreIsFastP2p && virtualNetworkId == 0)
+                if (on && !_activeCoreIsFastP2p && virtualNetworkId == 0 && !HasEnabledOpenP2pTunnels())
                     _ = StartFastP2pCompanionAsync(System.Threading.Interlocked.Read(ref _processGeneration), LocalUid);
-                else if (!File.Exists(FastP2pSupport.ExecutablePath))
+                else if (!HasEnabledOpenP2pTunnels() && !File.Exists(FastP2pSupport.ExecutablePath))
                     _ = PreloadFastP2pCoreAsync();
             }
         }
