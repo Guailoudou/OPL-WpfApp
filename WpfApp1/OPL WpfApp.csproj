@@ -279,6 +279,7 @@
       <SubType>Designer</SubType>
     </ApplicationDefinition>
     <Compile Include="Utils\Logger.cs" />
+    <Compile Include="Utils\TempRunGuard.cs" />
     <Compile Include="Utils\MarkdownRenderer.cs" />
     <Compile Include="Utils\WindowHelper.cs" />
     <Compile Include="Controls\TunnelListItem.xaml.cs">

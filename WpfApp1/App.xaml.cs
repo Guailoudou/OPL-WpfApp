@@ -81,6 +81,19 @@ namespace OPL_WpfApp
                 Environment.Exit(0);
                 return;
             }
+            // 未解压运行检查（issue #16）：必须在单实例检查和提权之前，
+            // 否则用户会先点 UAC 才看到提示，未解压实例还会占单实例锁。
+            // --allow-temp 作为开发/测试的逃生口。
+            if (!args.Contains("--allow-temp") && TempRunGuard.IsRunningFromTempDirectory())
+            {
+                MessageBox.Show(
+                    "检测到程序正在临时目录中运行，可能是未解压就直接打开了压缩包。\n" +
+                    "请先将压缩包完整解压到任意文件夹，再运行其中的 OPL_WpfApp.exe，" +
+                    "否则配置、日志和更新都无法正常保存。",
+                    "请先解压");
+                Environment.Exit(0);
+                return;
+            }
             bool isFirstInstance = true;
             // 检查互斥量是否已被其他实例占用
             try
