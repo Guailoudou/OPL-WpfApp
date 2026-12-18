@@ -101,6 +101,15 @@ namespace userdata
         public string LastNoticeTime { get; set; } = ""; // 上次已读公告的时间
         public string LastLaunchedVersion { get; set; } = ""; // 上次启动时记录的程序版本号
         public bool? FastP2pFailReportConsent { get; set; } = null; // FastP2P 失败原始日志上报授权（null=未询问, true=同意, false=拒绝）
+        public bool DualCoreHostCompat { get; set; } = true; // 双核兼容模式：运行 OpenP2P 时后台同时挂载 FastP2P 房主监听
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public List<TunnelScene> TunnelScenes { get; set; } = new List<TunnelScene>();
+    }
+
+    public class TunnelScene
+    {
+        public string Name { get; set; }
+        public List<string> TunnelKeys { get; set; } = new List<string>();
     }
     
     public class ispinfo

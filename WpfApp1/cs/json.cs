@@ -276,19 +276,45 @@ namespace userdata
     {
         public static List<ConnectionInfo> ParseConnections(string input)
         {
+            return ParseConnections(input, out _);
+        }
+
+        public static List<ConnectionInfo> ParseConnections(string input, out string nodeId)
+        {
+            nodeId = null;
             var connections = new List<ConnectionInfo>();
             if (string.IsNullOrEmpty(input)) return connections;
 
+            string body = input.Trim();
+            int atIndex = body.LastIndexOf('@');
+            if (atIndex > 0)
+            {
+                string candidateNode = body.Substring(atIndex + 1).Trim();
+                if (string.IsNullOrEmpty(candidateNode) ||
+                    candidateNode.Length > 253 ||
+                    !IsValidNodeTag(candidateNode))
+                {
+                    throw new ArgumentException("节点标识格式无效", nameof(input));
+                }
+                nodeId = candidateNode.ToLowerInvariant();
+                body = body.Substring(0, atIndex).Trim();
+                if (string.IsNullOrEmpty(body))
+                    throw new ArgumentException("连接格式无效", nameof(input));
+            }
+
             // 分割字符串中的多个连接信息
-            var parts = input.Split(';');
+            var parts = body.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0)
+                throw new ArgumentException("连接格式无效", nameof(input));
+
             foreach (var part in parts)
             {
                 var components = part.Split(':');
-                if (components.Length!=2 &&components.Length != 3 && components.Length != 4)
+                if (components.Length != 2 && components.Length != 3 && components.Length != 4)
                 {
                     throw new ArgumentException("连接格式无效", nameof(input));
                 }
-                if(components.Length == 2)
+                if (components.Length == 2)
                 {
                     if (!int.TryParse(components[1], out int tmport))
                     {
@@ -316,7 +342,8 @@ namespace userdata
                     throw new ArgumentException("端口不是有效整数", nameof(input));
                 }
                 int cport = 0;
-                if (components.Length == 4) {
+                if (components.Length == 4)
+                {
                     if (!int.TryParse(components[3], out int tport))
                     {
                         throw new ArgumentException("端口不是有效整数", nameof(input));
@@ -339,6 +366,25 @@ namespace userdata
             }
 
             return connections;
+        }
+
+        private static bool IsValidNodeTag(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return false;
+            char first = value[0];
+            if (!((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z') || (first >= '0' && first <= '9')))
+                return false;
+
+            for (int i = 1; i < value.Length; i++)
+            {
+                char ch = value[i];
+                bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                          (ch >= '0' && ch <= '9') || ch == '_' || ch == '.' || ch == '-';
+                if (!ok)
+                    return false;
+            }
+            return true;
         }
     }
     public class App

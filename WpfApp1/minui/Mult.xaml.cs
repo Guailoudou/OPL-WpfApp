@@ -30,15 +30,17 @@ namespace OPL_WpfApp.minui
     {
         Multicast multicast = new Multicast();
         private readonly string nodeUid;
-        public Mult(string nodeUid)
+        private readonly string nodeTag;
+        private readonly string nodeDisplayName;
+        public Mult(string nodeUid, string nodeTag = null, string nodeDisplayName = null)
         {
             this.nodeUid = nodeUid;
+            this.nodeTag = nodeTag;
+            this.nodeDisplayName = nodeDisplayName;
             InitializeComponent();
             WindowHelper.CenterOnScreen(this);
             this.Closing += ClosingMult;
             _ = Getport();
-
-
         }
         void ClosingMult(object sender, CancelEventArgs e)
         {
@@ -93,9 +95,16 @@ namespace OPL_WpfApp.minui
                 MessageBox.Show("端口号不合法，请输入数字", "错误", MessageBoxButton.OK);
                 return;
             }
-            string output = $"{nodeUid}:{port}";
+            string output = string.IsNullOrWhiteSpace(nodeTag)
+                ? $"{nodeUid}:{port}"
+                : $"{nodeUid}:{port}@{nodeTag}";
             if (MainWindow_opl.Copy_text(output))
-                MessageBox.Show("已经复制快捷联机码，请粘贴给需要连接的好友", "提示");
+            {
+                string tip = string.IsNullOrWhiteSpace(nodeTag)
+                    ? "已经复制快捷联机码，请粘贴给需要连接的好友"
+                    : $"已经复制快捷联机码（已附带节点「{nodeDisplayName ?? nodeTag}」标识），好友导入时可一键同步节点";
+                MessageBox.Show(tip, "提示");
+            }
             this.Close();
         }
     }

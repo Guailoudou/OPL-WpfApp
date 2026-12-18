@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net.NetworkInformation;
 using System.Security.Cryptography;
@@ -31,18 +32,40 @@ namespace userdata
         public static readonly ulong UnifiedToken = 2115392132806551UL;
 
         public const string ExecutableName = "fastp2p.exe";
+        public const string ArchiveName = "fastp2p.zip";
         public const string ConfigFileName = "fastp2p.config.json";
+        public const string HostCompanionConfigFileName = "fastp2p.host.config.json";
         public const string IdentityFileName = "fastp2p.identity";
         public const string TokenOverrideFileName = "fastp2p_token.txt";
 
-        public const string ReleaseDownloadUrl =
+        public const string ReleaseDownloadUrlPrefix =
+            "https://file.gldhn.top/file/fastp2p-windows-x86_64-v";
+
+        public const string LegacyReleaseDownloadUrl =
             "https://file.gldhn.top/file/fastp2p-windows-x86_64.exe";
+
+        public static string GetReleaseDownloadUrl(string version) =>
+            $"{ReleaseDownloadUrlPrefix}{version}.zip";
+
+        public static bool IsZipReleaseUrl(string url) =>
+            !string.IsNullOrWhiteSpace(url) &&
+            url.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+
+        public static bool IsValidReleaseUrl(string version, string url)
+        {
+            if (string.IsNullOrWhiteSpace(version) || string.IsNullOrWhiteSpace(url))
+                return false;
+
+            return string.Equals(url, GetReleaseDownloadUrl(version), StringComparison.Ordinal) ||
+                   string.Equals(url, LegacyReleaseDownloadUrl, StringComparison.Ordinal);
+        }
 
         public static bool IsSupportedPlatform => Environment.Is64BitOperatingSystem;
 
         public static string BinDirectory => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin");
         public static string ExecutablePath => Path.Combine(BinDirectory, ExecutableName);
         public static string ConfigPath => Path.Combine(BinDirectory, ConfigFileName);
+        public static string HostCompanionConfigPath => Path.Combine(BinDirectory, HostCompanionConfigFileName);
         public static string IdentityPath => Path.Combine(BinDirectory, IdentityFileName);
 
         public static ulong ResolveToken()
@@ -185,6 +208,38 @@ namespace userdata
             return ConfigPath;
         }
 
+        /// <summary>
+        /// 写入双核兼容模式专用的 FastP2P 纯房主监听配置（无出站隧道、不占用固定本地端口），
+        /// 与当前 OpenP2P 核心共享同一本机 UID，使切换至 FastP2P 的好友可直接连入本机。
+        /// </summary>
+        public static string WriteHostCompanionConfig(string nodeUid, ulong token)
+        {
+            string trimmedUid = (nodeUid ?? string.Empty).Trim();
+            if (trimmedUid.Length < 8)
+                throw new InvalidOperationException("本机 UID 长度不足 8 位，无法启动 FastP2P 双核兼容监听。");
+            if (token == 0UL)
+                throw new InvalidOperationException("FastP2P Token 尚未配置。");
+
+            var root = new JObject
+            {
+                ["network"] = new JObject
+                {
+                    ["Node"] = trimmedUid,
+                    ["AutoNode"] = false,
+                    ["Token"] = token,
+                    ["ServerHost"] = ServerHost,
+                    ["ServerPort"] = ServerPort,
+                    ["AutoPortMapping"] = true
+                },
+                ["apps"] = new JArray()
+            };
+
+            Directory.CreateDirectory(BinDirectory);
+            string jsonText = root.ToString(Formatting.Indented);
+            File.WriteAllText(HostCompanionConfigPath, jsonText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            return HostCompanionConfigPath;
+        }
+
         private static string NormalizeUnderlayProtocol(string raw)
         {
             string val = (raw ?? string.Empty).Trim().ToLowerInvariant();
@@ -209,6 +264,56 @@ namespace userdata
                 return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
         }
 
+        public static bool TryExtractVerifiedExecutable(string zipPath, string destinationPath, string expectedSha256, out string error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(expectedSha256))
+            {
+                error = "缺少 FastP2P SHA-256 校验值";
+                return false;
+            }
+
+            try
+            {
+                using (ZipArchive archive = ZipFile.OpenRead(zipPath))
+                {
+                    ZipArchiveEntry entry = archive.Entries.FirstOrDefault(e =>
+                        !string.IsNullOrEmpty(e.Name) &&
+                        (string.Equals(e.Name, ExecutableName, StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(e.Name, "fastp2p-windows-x86_64.exe", StringComparison.OrdinalIgnoreCase)));
+
+                    if (entry == null)
+                    {
+                        error = $"压缩包内未找到 {ExecutableName}";
+                        return false;
+                    }
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(destinationPath));
+                    using (Stream entryStream = entry.Open())
+                    using (var outputStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        entryStream.CopyTo(outputStream);
+                    }
+                }
+
+                string actualHash = Sha256(destinationPath);
+                if (!string.Equals(actualHash, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = $"校验值不匹配（期望 {expectedSha256}，实际 {actualHash ?? "null"}）";
+                    try { if (File.Exists(destinationPath)) File.Delete(destinationPath); } catch { }
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                error = ex.Message;
+                try { if (File.Exists(destinationPath)) File.Delete(destinationPath); } catch { }
+                return false;
+            }
+        }
+
         public static async Task EnsureCoreAsync(Task<UpdateInfo> check, bool autoUpdate)
         {
             bool installed = File.Exists(ExecutablePath);
@@ -226,8 +331,9 @@ namespace userdata
             if (installed && string.Equals(Sha256(ExecutablePath), update.FpSha256, StringComparison.OrdinalIgnoreCase))
                 return;
 
+            string saveName = IsZipReleaseUrl(update.FpUrl) ? ArchiveName : ExecutableName;
             Logger.Log($"[提示] 正在下载 FastP2P {update.FpVersion}");
-            await new Updata(Net.Getmirror(update.FpUrl), ExecutableName, expectedHash: update.FpSha256).DownloadTask;
+            await new Updata(Net.Getmirror(update.FpUrl), saveName, expectedHash: update.FpSha256).DownloadTask;
         }
 
         /// <summary>

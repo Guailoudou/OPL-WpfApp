@@ -313,7 +313,7 @@ namespace OPL_WpfApp
 
         private async Task PreloadFastP2pCoreAsync()
         {
-            if (!FastP2pSupport.IsSupportedPlatform || _activeCoreIsFastP2p || _isWindowClosing)
+            if (!FastP2pSupport.IsSupportedPlatform || _activeCoreIsFastP2p || _fastP2pCompanionProcess != null || _isWindowClosing)
                 return;
 
             if (ServersCombo.SelectedItem is OpenP2pNode selected && selected.UsesFastP2pCore)
@@ -354,6 +354,120 @@ namespace OPL_WpfApp
             {
                 Logger.Log("[警告] 无法保存节点选择，仅在本次运行生效");
             }
+        }
+
+        private OpenP2pNode GetSelectedNode() => ServersCombo?.SelectedItem as OpenP2pNode;
+
+        private IEnumerable<OpenP2pNode> GetAvailableNodes()
+        {
+            if (ServersCombo?.ItemsSource is IEnumerable<OpenP2pNode> nodes)
+                return nodes;
+            return Enumerable.Empty<OpenP2pNode>();
+        }
+
+        private OpenP2pNode FindNodeById(string nodeId)
+        {
+            if (string.IsNullOrWhiteSpace(nodeId))
+                return null;
+
+            string trimmed = nodeId.Trim();
+            return GetAvailableNodes().FirstOrDefault(n =>
+                n != null && string.Equals(n.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private OpenP2pNode FindDefaultOpenP2pNode()
+        {
+            var cached = catalogs.ReadNodes();
+            if (cached != null && !string.IsNullOrWhiteSpace(cached.DefaultNodeId))
+            {
+                var byDefaultId = FindNodeById(cached.DefaultNodeId);
+                if (byDefaultId != null && !byDefaultId.UsesFastP2pCore)
+                    return byDefaultId;
+            }
+
+            return GetAvailableNodes().FirstOrDefault(n => n != null && !n.UsesFastP2pCore && !n.UsesLegacyCore)
+                ?? GetAvailableNodes().FirstOrDefault(n => n != null && !n.UsesFastP2pCore);
+        }
+
+        private OpenP2pNode FindBackupOpenP2pNode()
+        {
+            var current = GetSelectedNode();
+            var candidates = GetAvailableNodes()
+                .Where(n => n != null && !n.UsesFastP2pCore &&
+                            (current == null || !string.Equals(n.Id, current.Id, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+
+            return candidates.FirstOrDefault(n => !n.UsesLegacyCore) ?? candidates.FirstOrDefault();
+        }
+
+        private string GetExportableNodeTag()
+        {
+            var selected = GetSelectedNode();
+            if (selected == null || string.IsNullOrWhiteSpace(selected.Id))
+                return null;
+
+            if (selected.UsesFastP2pCore)
+                return selected.Id;
+
+            var defaultNode = FindDefaultOpenP2pNode();
+            if (defaultNode != null && string.Equals(selected.Id, defaultNode.Id, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return selected.Id;
+        }
+
+        private bool SelectNodeInUi(OpenP2pNode targetNode)
+        {
+            if (targetNode == null || on)
+                return false;
+
+            var matched = FindNodeById(targetNode.Id);
+            if (matched == null)
+                return false;
+
+            ServersCombo.SelectedItem = matched;
+            return true;
+        }
+
+        private async Task SwitchToNodeAndRestartAsync(OpenP2pNode targetNode, bool restartAfterSwitch = true)
+        {
+            if (targetNode == null || _isWindowClosing)
+                return;
+
+            if (on || (process != null && !process.HasExited))
+                StopOpenP2pProcess(intentional: true);
+
+            if (!SelectNodeInUi(targetNode))
+                return;
+
+            Logger.Log($"[提示] 已一键切换连接节点为：{targetNode.Name}");
+            if (!restartAfterSwitch)
+                return;
+
+            if (targetNode.UsesFastP2pCore)
+            {
+                if (!File.Exists(FastP2pSupport.ExecutablePath) || !fastP2pCoreDownload.IsCompleted)
+                {
+                    Logger.Log("[提示] 正在准备 FastP2P 核心，完成后将自动启动…");
+                    if (!File.Exists(FastP2pSupport.ExecutablePath) && fastP2pCoreDownload.IsCompleted)
+                        updateCheck = UpdateService.Default.CheckAsync(set.settings, fastP2pOnly: true);
+                    await PreloadFastP2pCoreAsync();
+                }
+
+                if (_isWindowClosing || on || eton)
+                    return;
+                if (!string.Equals(GetSelectedNode()?.Id, targetNode.Id, StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (!File.Exists(FastP2pSupport.ExecutablePath))
+                {
+                    MessageBox.Show("已切换为 FastP2P 实验节点，但核心下载未完成，请稍后手动点击「启动」重试。", "提示");
+                    return;
+                }
+            }
+
+            // 避免触发 1s 防抖拦截
+            OpenDate = DateTime.MinValue;
+            Strapp();
         }
     }
 }

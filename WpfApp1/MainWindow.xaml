@@ -102,6 +102,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
@@ -183,8 +184,55 @@
                         </Grid>
                     </Border>
 
+                    <!-- Tunnel Scene Presets Strip -->
+                    <Border Grid.Row="2" Style="{StaticResource SurfaceCardStyle}" Padding="16,9" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="220"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Tag_16_Regular}" FontSize="15" Margin="0,0,7,0"
+                                             Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                                <TextBlock Text="场景预设" VerticalAlignment="Center" FontWeight="Medium"
+                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                            </StackPanel>
+
+                            <ComboBox Grid.Column="1" x:Name="TunnelSceneCombo"
+                                      DisplayMemberPath="DisplayLabel"
+                                      VerticalAlignment="Center"
+                                      ui:ControlHelper.PlaceholderText="选择场景一键切换隧道"
+                                      SelectionChanged="TunnelSceneCombo_SelectionChanged"/>
+
+                            <Button Grid.Column="2" x:Name="SaveSceneButton" Click="SaveSceneButton_Click"
+                                    Height="32" Padding="12,0" Margin="8,0,0,0"
+                                    ToolTip="将当前已启用的隧道组合保存为场景预设">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Save_16_Regular}" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="保存当前" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Grid.Column="3" x:Name="DeleteSceneButton" Click="DeleteSceneButton_Click"
+                                    Height="32" Padding="10,0" Margin="6,0,0,0" IsEnabled="False"
+                                    ToolTip="删除当前选中的场景预设（不会删除隧道本身）">
+                                <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Delete_16_Regular}" FontSize="14" VerticalAlignment="Center"/>
+                            </Button>
+
+                            <TextBlock Grid.Column="4" x:Name="TunnelSceneHintText"
+                                       Text=""
+                                       HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="12" Margin="12,0,0,0"
+                                       Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                        </Grid>
+                    </Border>
+
                     <!-- Tunnel List + Empty State -->
-                    <Grid Grid.Row="2">
+                    <Grid Grid.Row="3">
                         <ListBox x:Name="sdlist"
                                  Style="{StaticResource CleanCardListBoxStyle}"
                                  AutomationProperties.Name="隧道列表"/>
@@ -845,6 +893,22 @@
                                                   SelectionChanged="ServersCombo_SelectionChanged"/>
                                         <TextBlock x:Name="NodesStatusText" Text="正在获取节点…"
                                                    Style="{StaticResource CaptionStyle}" Margin="0,8,0,0"/>
+
+                                        <Border Style="{StaticResource DividerStyle}" Margin="0,12,0,10"/>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,12,0">
+                                                <TextBlock Text="双核兼容模式（房主并行挂载 FastP2P）" FontWeight="Medium"/>
+                                                <TextBlock Text="使用 OpenP2P 时后台同时挂载 FastP2P 监听，允许切换至 FastP2P 的好友直接连入本机，其他队友无需换节点或断线"
+                                                           Style="{StaticResource CaptionStyle}" LineHeight="18" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="1" x:Name="DualCoreHostCompatCheck"
+                                                      Style="{StaticResource SwitchCheckBoxStyle}" VerticalAlignment="Center"/>
+                                        </Grid>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -1020,6 +1084,7 @@
                 </TabItem.Header>
                 <Grid Margin="24,6,24,16">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>

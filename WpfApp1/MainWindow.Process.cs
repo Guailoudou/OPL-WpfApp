@@ -21,6 +21,7 @@ namespace OPL_WpfApp
         private const int MaxAutoRestartAttempts = 3;
         private const int DefaultErrorDisplaySeconds = 10;
         private const int ConnectTimeoutReminderSeconds = 15;
+        private const int FastP2pSuggestTimeoutSeconds = 120;
         private const int MaxFastP2pRawLogLines = 400;
 
         public static List<UdpClientKeepAlive> udps = new List<UdpClientKeepAlive>();
@@ -29,6 +30,9 @@ namespace OPL_WpfApp
             new Dictionary<string, TcpClientWithKeepAlive>(StringComparer.OrdinalIgnoreCase);
 
         private Process process;
+        private Process _fastP2pCompanionProcess;
+        private volatile bool _fastP2pCompanionOnline;
+        private readonly object _fastP2pCompanionLock = new object();
         private Task legacyCoreDownload;
         private Task<UpdateInfo> updateCheck;
         private Task fastP2pCoreDownload = Task.CompletedTask;
@@ -42,6 +46,11 @@ namespace OPL_WpfApp
         private bool _isWindowClosing;
         private CancellationTokenSource _restartCts;
         private CancellationTokenSource _connectWatchdogCts;
+        private CancellationTokenSource _fastP2pSuggestCts;
+        private bool _fastP2pSuggestShownForCurrentRun;
+        private readonly HashSet<string> _openP2pOfflinePeers =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private bool _openP2pGenericPeerOffline;
         private bool _nodeFailHintLoggedForCurrentRun;
         private DispatcherTimer _globalErrorTimer;
         private bool _isGlobalErrorPersistent;
@@ -181,11 +190,20 @@ namespace OPL_WpfApp
             ServiceStatusText.Text = "正在连接";
             fsterto = false;
             _nodeFailHintLoggedForCurrentRun = false;
+            _fastP2pSuggestShownForCurrentRun = false;
+            _openP2pOfflinePeers.Clear();
+            _openP2pGenericPeerOffline = false;
             ClearGlobalError();
             on = true;
             long currentGen = Interlocked.Read(ref _processGeneration);
             StartConnectTimeoutWatchdog(currentGen);
             Relist();
+            UpdateFastP2pSuggestWatchdog(currentGen);
+            if (!isFastP2p && networkId == 0 && set.settings.DualCoreHostCompat &&
+                FastP2pSupport.IsSupportedPlatform && FastP2pSupport.ResolveToken() != 0UL)
+            {
+                _ = StartFastP2pCompanionAsync(currentGen, runningNodeUid);
+            }
             if (networkId != 0) ShowVirtualNetwork(networkId, networkPort.SrcPort, isSys);
         }
 
@@ -387,6 +405,7 @@ namespace OPL_WpfApp
 
             _stoppingProcess = true;
             Interlocked.Increment(ref _processGeneration);
+            StopFastP2pCompanionProcess();
 
             Process current = process;
             process = null;
@@ -413,7 +432,12 @@ namespace OPL_WpfApp
 
         private void Stop()
         {
+            StopFastP2pCompanionProcess();
             CancelConnectTimeoutWatchdog();
+            CancelFastP2pSuggestWatchdog();
+            _fastP2pSuggestShownForCurrentRun = false;
+            _openP2pOfflinePeers.Clear();
+            _openP2pGenericPeerOffline = false;
             TelemetryService.Instance.EndConnectionRun();
             StopAllKeepAlives();
             Multicast.Stop();
@@ -443,11 +467,197 @@ namespace OPL_WpfApp
             ClearAllPersistentTunnelErrors();
             ClearPersistentGlobalError();
             RefreshTunnelStatuses();
+            UpdateTrayStatus();
 
             if (wasRunning)
             {
                 Logger.Log("[提示]----------------------------------程序已停止运行----------------------------------");
                 _ = Woplog();
+            }
+        }
+
+        private async Task StartFastP2pCompanionAsync(long generation, string nodeUid)
+        {
+            if (_isWindowClosing || string.IsNullOrWhiteSpace(nodeUid) || !FastP2pSupport.IsSupportedPlatform)
+                return;
+
+            ulong token = FastP2pSupport.ResolveToken();
+            if (token == 0UL)
+                return;
+
+            StopFastP2pCompanionProcess();
+
+            try
+            {
+                if (!File.Exists(FastP2pSupport.ExecutablePath) || !fastP2pCoreDownload.IsCompleted)
+                {
+                    if (!File.Exists(FastP2pSupport.ExecutablePath) && fastP2pCoreDownload.IsCompleted)
+                    {
+                        if (updateCheck == null || updateCheck.IsCompleted)
+                            updateCheck = UpdateService.Default.CheckAsync(set.settings, fastP2pOnly: true);
+                        await PreloadFastP2pCoreAsync();
+                    }
+                    else
+                    {
+                        await fastP2pCoreDownload;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Log("[FastP2P双核兼容] 准备核心失败（不影响 OpenP2P 正常使用）：" + ex.Message);
+                return;
+            }
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (_isWindowClosing || !on || _activeCoreIsFastP2p || virtualNetworkId != 0 ||
+                    generation != Interlocked.Read(ref _processGeneration) ||
+                    set?.settings?.DualCoreHostCompat != true)
+                    return;
+
+                if (!File.Exists(FastP2pSupport.ExecutablePath))
+                {
+                    Logger.Log("[FastP2P双核兼容] 本地缺少 FastP2P 核心，本次仅运行 OpenP2P");
+                    return;
+                }
+
+                string configPath;
+                try
+                {
+                    configPath = FastP2pSupport.WriteHostCompanionConfig(nodeUid, token);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log("[FastP2P双核兼容] 生成兼容配置失败（不影响 OpenP2P 正常使用）：" + ex.Message);
+                    return;
+                }
+
+                var companion = new Process
+                {
+                    StartInfo = new ProcessStartInfo
+                    {
+                        FileName = FastP2pSupport.ExecutablePath,
+                        Arguments = FastP2pSupport.BuildRunArguments(configPath),
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        StandardOutputEncoding = Encoding.UTF8,
+                        StandardErrorEncoding = Encoding.UTF8,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    },
+                    EnableRaisingEvents = true
+                };
+
+                companion.OutputDataReceived += (sender, e) =>
+                {
+                    if (string.IsNullOrEmpty(e.Data) || FastP2pSupport.IsHeartbeatLine(e.Data))
+                        return;
+                    if (generation != Interlocked.Read(ref _processGeneration))
+                        return;
+
+                    var events = FastP2pSupport.ParseOutputLine(e.Data, null, out string formattedLine, out _, out _);
+                    foreach (OpenP2pLogEvent ev in events)
+                    {
+                        if (ev.Kind == OpenP2pLogEventKind.ServiceOnline && !_fastP2pCompanionOnline)
+                        {
+                            _fastP2pCompanionOnline = true;
+                            Logger.Log("[FastP2P双核兼容] 已就绪，切换至 FastP2P 的好友可直接连入本机（其他 OpenP2P 队友不受影响）");
+                            UpdateTrayStatus();
+                        }
+                        else if (ev.Kind == OpenP2pLogEventKind.ServiceOffline && _fastP2pCompanionOnline)
+                        {
+                            _fastP2pCompanionOnline = false;
+                            UpdateTrayStatus();
+                        }
+                    }
+                };
+
+                companion.ErrorDataReceived += (sender, e) =>
+                {
+                    if (string.IsNullOrEmpty(e.Data) || generation != Interlocked.Read(ref _processGeneration))
+                        return;
+                    Logger.Log("[FastP2P双核兼容] " + e.Data.Trim());
+                };
+
+                companion.Exited += (sender, e) =>
+                {
+                    bool wasCurrent;
+                    lock (_fastP2pCompanionLock)
+                    {
+                        wasCurrent = ReferenceEquals(_fastP2pCompanionProcess, companion);
+                        if (wasCurrent)
+                            _fastP2pCompanionProcess = null;
+                    }
+                    _fastP2pCompanionOnline = false;
+                    try { companion.Dispose(); } catch { }
+
+                    if (wasCurrent && !_stoppingProcess && !_isWindowClosing &&
+                        generation == Interlocked.Read(ref _processGeneration))
+                    {
+                        Logger.Log("[FastP2P双核兼容] 兼容监听进程已退出（不影响 OpenP2P 正常连接）");
+                        UpdateTrayStatus();
+                    }
+                };
+
+                lock (_fastP2pCompanionLock)
+                {
+                    if (_isWindowClosing || !on || _activeCoreIsFastP2p ||
+                        generation != Interlocked.Read(ref _processGeneration))
+                    {
+                        try { companion.Dispose(); } catch { }
+                        return;
+                    }
+                    _fastP2pCompanionProcess = companion;
+                }
+
+                try
+                {
+                    companion.Start();
+                    companion.BeginOutputReadLine();
+                    companion.BeginErrorReadLine();
+                    Logger.Log("[FastP2P双核兼容] 已随 OpenP2P 后台启动房主兼容监听");
+                }
+                catch (Exception ex)
+                {
+                    lock (_fastP2pCompanionLock)
+                    {
+                        if (ReferenceEquals(_fastP2pCompanionProcess, companion))
+                            _fastP2pCompanionProcess = null;
+                    }
+                    _fastP2pCompanionOnline = false;
+                    try { companion.Dispose(); } catch { }
+                    Logger.Log("[FastP2P双核兼容] 启动失败（不影响 OpenP2P 正常连接）：" + ex.Message);
+                }
+            });
+        }
+
+        private void StopFastP2pCompanionProcess()
+        {
+            Process companion;
+            lock (_fastP2pCompanionLock)
+            {
+                companion = _fastP2pCompanionProcess;
+                _fastP2pCompanionProcess = null;
+            }
+            _fastP2pCompanionOnline = false;
+
+            if (companion == null)
+                return;
+
+            try
+            {
+                if (!companion.HasExited)
+                {
+                    try { companion.CancelOutputRead(); } catch { }
+                    try { companion.CancelErrorRead(); } catch { }
+                    companion.Kill();
+                }
+            }
+            catch { }
+            finally
+            {
+                try { companion.Dispose(); } catch { }
             }
         }
 
@@ -541,6 +751,123 @@ namespace OPL_WpfApp
                 Logger.Log(logMessage);
             }
             ShowGlobalError(bannerMessage, durationSeconds: 0);
+        }
+
+        private bool IsOpenP2pStuckInConnectingState()
+        {
+            if (!on || _activeCoreIsFastP2p || _isWindowClosing || !FastP2pSupport.IsSupportedPlatform)
+                return false;
+
+            if (!fsterto)
+                return true;
+
+            if (sjson?.config?.Apps == null)
+                return false;
+
+            bool hasEnabledTunnel = false;
+            bool hasConnectingNonOfflineTunnel = false;
+            foreach (userdata.App app in sjson.config.Apps)
+            {
+                if (app == null || app.Enabled == 0)
+                    continue;
+
+                hasEnabledTunnel = true;
+                string stateKey = (app.Protocol ?? "tcp").ToLowerInvariant() + ":" + app.SrcPort;
+                if (state.TryGetValue(stateKey, out int appState) && appState == 2)
+                    return false;
+
+                string peerUid = (app.PeerNode ?? string.Empty).Trim();
+                bool isKnownPeerOffline = _openP2pGenericPeerOffline ||
+                    (!string.IsNullOrEmpty(peerUid) && _openP2pOfflinePeers.Contains(peerUid));
+                if (!isKnownPeerOffline)
+                    hasConnectingNonOfflineTunnel = true;
+            }
+
+            return hasEnabledTunnel && hasConnectingNonOfflineTunnel;
+        }
+
+        private void UpdateFastP2pSuggestWatchdog(long generation)
+        {
+            if (_fastP2pSuggestShownForCurrentRun || !IsOpenP2pStuckInConnectingState())
+            {
+                CancelFastP2pSuggestWatchdog();
+                return;
+            }
+
+            if (_fastP2pSuggestCts != null)
+                return;
+
+            var cts = new CancellationTokenSource();
+            _fastP2pSuggestCts = cts;
+            _ = WatchOpenP2pConnectingForFastP2pSuggestAsync(generation, cts.Token);
+        }
+
+        private void CancelFastP2pSuggestWatchdog()
+        {
+            CancellationTokenSource old = Interlocked.Exchange(ref _fastP2pSuggestCts, null);
+            if (old != null)
+            {
+                try { old.Cancel(); } catch { }
+                try { old.Dispose(); } catch { }
+            }
+        }
+
+        private async Task WatchOpenP2pConnectingForFastP2pSuggestAsync(long generation, CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(FastP2pSuggestTimeoutSeconds), token);
+                if (token.IsCancellationRequested)
+                    return;
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested ||
+                        generation != Interlocked.Read(ref _processGeneration) ||
+                        _fastP2pSuggestShownForCurrentRun ||
+                        !IsOpenP2pStuckInConnectingState())
+                        return;
+
+                    _fastP2pSuggestShownForCurrentRun = true;
+                    CancelFastP2pSuggestWatchdog();
+                    Logger.Log("[提示] OpenP2P 核心已持续处于连接中超过 2 分钟，建议前往「设置 -> 连接节点」切换为 FastP2P 实验节点体验更优秀的 P2P 连接算法测试。");
+
+                    var fastP2pNode = FindNodeById(FastP2pSupport.NodeId);
+                    if (fastP2pNode != null)
+                    {
+                        var dialog = new MessageBox
+                        {
+                            Owner = this,
+                            Title = "连接耗时较长 - 建议尝试 FastP2P",
+                            Caption = "连接耗时较长 - 建议尝试 FastP2P",
+                            MessageBoxButtons = MessageBoxButton.YesNo,
+                            YesButtonText = "立即切换并重启",
+                            NoButtonText = "暂不切换",
+                            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                            Content =
+                                "检测到当前使用 OpenP2P 核心已持续处于连接中超过 2 分钟。\r\n\r\n" +
+                                "是否立即停止当前连接，将节点切换为「FastP2P 实验节点 (测试)」并重新启动？（也可稍后在「设置 -> 连接节点」手动修改）\r\n\r\n" +
+                                "说明：FastP2P 为更优秀的 P2P 连接算法测试，在复杂网络环境下具备更高的直连成功率。\r\n" +
+                                "• 若房主使用新版 OPL（默认开启「双核兼容模式」），你直接切换为 FastP2P 即可连入，其他队友无需换节点或断线。\r\n" +
+                                "• 若房主为旧版或关闭了双核兼容模式，则所有参与联机的成员必须切换到同一个 FastP2P 节点才能互通。"
+                        };
+                        if (dialog.ShowDialog() == MessageBoxResult.Yes)
+                            _ = SwitchToNodeAndRestartAsync(fastP2pNode, restartAfterSwitch: true);
+                    }
+                    else
+                    {
+                        MessageBox.Show(
+                            "检测到当前使用 OpenP2P 核心已持续处于连接中超过 2 分钟。\r\n\r\n" +
+                            "你可以先关闭当前连接，然后前往「设置 -> 连接节点」将节点修改为「FastP2P 实验节点 (测试)」后再重新启动。\r\n\r\n" +
+                            "说明：FastP2P 为更优秀的 P2P 连接算法测试，在复杂网络环境下具备更高的直连成功率。\r\n" +
+                            "• 若房主开启了「双核兼容模式」，你单方切换即可连入；否则所有参与联机的成员必须使用同一个节点才能互通。",
+                            "连接耗时较长 - 建议尝试 FastP2P",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Information);
+                    }
+                });
+            }
+            catch (TaskCanceledException) { }
         }
 
         private async Task RestartAfterDelayAsync(int delayMs, int networkId, CancellationToken token)
@@ -696,6 +1023,8 @@ namespace OPL_WpfApp
                         _autoRestartAttempts = 0;
                         ClearGlobalError();
                         TelemetryService.Instance.MarkCurrentRunSucceeded("host", isTunnelEvent: false);
+                        UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
+                        UpdateTrayStatus();
                         break;
 
                     case OpenP2pLogEventKind.ServiceOffline:
@@ -704,6 +1033,8 @@ namespace OPL_WpfApp
                         ServiceStatusText.Text = "连接已中断";
                         fsterto = false;
                         ShowGlobalError("节点连接已中断，可前往「设置」切换备用节点临时使用");
+                        UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
+                        UpdateTrayStatus();
                         break;
 
                     case OpenP2pLogEventKind.TunnelListeningStarted:
@@ -712,6 +1043,8 @@ namespace OPL_WpfApp
                         ClearTunnelErrorByKey(ev.StateKey);
                         ClearPersistentGlobalError();
                         UpdateTunnelStatus(ev.StateKey);
+                        UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
+                        UpdateTrayStatus();
                         TelemetryService.Instance.MarkCurrentRunSucceeded(_lastOpenP2pConnectMode, isTunnelEvent: true);
                         if (string.Equals(ev.Protocol, "tcp", StringComparison.OrdinalIgnoreCase))
                         {
@@ -729,6 +1062,8 @@ namespace OPL_WpfApp
                         state[ev.StateKey] = 1;
                         StopTcpKeepAlive(ev.StateKey);
                         UpdateTunnelStatus(ev.StateKey);
+                        UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
+                        UpdateTrayStatus();
                         if (!ShowTunnelErrorByKey(ev.StateKey, "隧道连接已断开，等待自动重连", DefaultErrorDisplaySeconds))
                             ShowGlobalError($"隧道 {ev.StateKey} 已断开连接");
                         break;
@@ -737,10 +1072,39 @@ namespace OPL_WpfApp
                         Logger.Log("[错误] 连接节点失败！请检查网络连接或防火墙权限，也可前往「设置 -> 连接节点」切换备用节点临时使用");
                         StopOpenP2pProcess(intentional: true);
                         ShowGlobalError("连接节点失败，可前往「设置」切换备用节点临时使用");
-                        ShowAlertAsync(
-                            "连接 OpenP2P 节点失败，连接已停止。\r\n请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。\r\n也可以前往「设置 -> 连接节点」切换备用节点临时使用。",
-                            "节点连接失败",
-                            MessageBoxImage.Error);
+                        var backupNode = FindBackupOpenP2pNode();
+                        if (backupNode != null && !_isWindowClosing)
+                        {
+                            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+                            {
+                                if (_isWindowClosing || on)
+                                    return;
+                                var dialog = new MessageBox
+                                {
+                                    Owner = this,
+                                    Title = "节点连接失败",
+                                    Caption = "节点连接失败",
+                                    MessageBoxButtons = MessageBoxButton.YesNo,
+                                    YesButtonText = "切换备用节点",
+                                    NoButtonText = "取消",
+                                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                                    Content =
+                                        "连接当前节点失败，连接已停止。\r\n" +
+                                        "请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。\r\n\r\n" +
+                                        $"是否立即切换为备用节点「{backupNode.Name}」并重新启动？\r\n" +
+                                        "注意：切换至备用节点后，所有参与联机的成员必须使用同一个节点才能正常互通。"
+                                };
+                                if (dialog.ShowDialog() == MessageBoxResult.Yes)
+                                    _ = SwitchToNodeAndRestartAsync(backupNode, restartAfterSwitch: true);
+                            }));
+                        }
+                        else
+                        {
+                            ShowAlertAsync(
+                                "连接 OpenP2P 节点失败，连接已停止。\r\n请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。\r\n也可以前往「设置 -> 连接节点」切换备用节点临时使用。",
+                                "节点连接失败",
+                                MessageBoxImage.Error);
+                        }
                         break;
 
                     case OpenP2pLogEventKind.NodeConnectFailed:
@@ -763,6 +1127,9 @@ namespace OPL_WpfApp
 
                     case OpenP2pLogEventKind.PeerOfflineAutoReconnect:
                         TelemetryService.Instance.MarkCurrentRunPeerOffline();
+                        if (!string.IsNullOrWhiteSpace(ev.PeerId))
+                            _openP2pOfflinePeers.Add(ev.PeerId.Trim());
+                        UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
                         Logger.Log("[错误]" + ev.PeerId + "不在线！请查询对方 UID 是否输入错误，询问对方程序是否处于启动状态，当对方在线时会自动进行连接");
                         if (!ShowTunnelErrorByPeer(ev.PeerId, "对方不在线，等待对方上线后将自动重连", durationSeconds: 0))
                             ShowGlobalError($"对端 {ev.PeerId} 不在线，等待上线后自动重连", durationSeconds: 0, peerId: ev.PeerId);
@@ -770,12 +1137,18 @@ namespace OPL_WpfApp
 
                     case OpenP2pLogEventKind.PeerOffline:
                         TelemetryService.Instance.MarkCurrentRunPeerOffline();
+                        _openP2pGenericPeerOffline = true;
+                        UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
                         Logger.Log("[错误] 你连接的人不在线！请查询对方 UID 是否输入错误，询问对方程序是否处于启动状态，当对方在线时会自动进行连接");
                         if (!ShowSingleEnabledTunnelError("对方不在线，等待对方上线后将自动重连", durationSeconds: 0))
                             ShowGlobalError("连接目标不在线，等待对方上线后自动重连", durationSeconds: 0);
                         break;
 
                     case OpenP2pLogEventKind.PeerOnline:
+                        if (!string.IsNullOrWhiteSpace(ev.PeerId))
+                            _openP2pOfflinePeers.Remove(ev.PeerId.Trim());
+                        _openP2pGenericPeerOffline = false;
+                        UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
                         Logger.Log("[提示] 对端 " + ev.PeerId + " 已上线，正在建立连接");
                         ClearTunnelErrorByPeer(ev.PeerId);
                         ClearPersistentGlobalError(ev.PeerId);

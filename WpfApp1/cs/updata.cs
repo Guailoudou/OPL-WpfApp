@@ -32,7 +32,9 @@ namespace userdata
                 ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", SaveName)
                 : Path.Combine(absolutePath, SaveName);
 
-            if (!File.Exists(absolutePathed) || SaveName == FastP2pSupport.ExecutableName)
+            if (!File.Exists(absolutePathed) ||
+                SaveName == FastP2pSupport.ExecutableName ||
+                SaveName == FastP2pSupport.ArchiveName)
             {
                 if (SaveName == "nvb.zip")
                 {
@@ -87,9 +89,32 @@ namespace userdata
                     Logger.Log($"[提示]开始下载文件（{attemptTag}）：{currentUrl} 保存名 ：{name}");
 
                     string tempPath = dsavePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    string tempExtractedExe = null;
                     try
                     {
                         await DownloadToTempFileAsync(currentUrl, tempPath, forceNewConnection: attempt > 1);
+
+                        if (name == FastP2pSupport.ArchiveName)
+                        {
+                            string targetExePath = FastP2pSupport.ExecutablePath;
+                            tempExtractedExe = targetExePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                            if (!FastP2pSupport.TryExtractVerifiedExecutable(tempPath, tempExtractedExe, expectedHash, out string extractError))
+                            {
+                                lastError = extractError ?? "FastP2P 压缩包解压或校验失败";
+                                Logger.Log($"[警告]下载校验失败（{attemptTag}）：{name} - {lastError}");
+                                continue;
+                            }
+
+                            Directory.CreateDirectory(Path.GetDirectoryName(targetExePath));
+                            if (File.Exists(targetExePath))
+                                File.Replace(tempExtractedExe, targetExePath, null);
+                            else
+                                File.Move(tempExtractedExe, targetExePath);
+
+                            downloaded = true;
+                            Logger.Log($"[提示]FastP2P 核心已解压并校验完成：{targetExePath}");
+                            continue;
+                        }
 
                         // 这两种下载的校验值对应文件本身，校验通过后才替换旧文件。
                         bool fastP2p = name == FastP2pSupport.ExecutableName;
@@ -129,6 +154,7 @@ namespace userdata
                     finally
                     {
                         try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                        try { if (tempExtractedExe != null && File.Exists(tempExtractedExe)) File.Delete(tempExtractedExe); } catch { }
                     }
                 }
             }

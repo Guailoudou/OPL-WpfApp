@@ -99,6 +99,12 @@ namespace OPL_WpfApp
             StopOpenP2pProcess(intentional: true);
             TelemetryService.Instance.SendOfflineBestEffort();
             ets?.Stop();
+            if (notifyIcon != null)
+            {
+                try { notifyIcon.Visible = false; } catch { }
+                try { notifyIcon.Dispose(); } catch { }
+                notifyIcon = null;
+            }
             CleanLogOnExit();
             base.OnClosed(e);
         }

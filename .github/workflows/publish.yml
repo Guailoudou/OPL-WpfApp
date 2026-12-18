@@ -141,24 +141,44 @@ jobs:
 
             $release = Invoke-RestMethod 'https://api.github.com/repos/windows0041/fastp2p/releases/latest' -Headers @{Authorization="Bearer $env:GH_TOKEN"} -MaximumRetryCount 2
             $fpVersion = $release.tag_name -creplace '^fastp2p-client-v', ''
-            $fpName = 'fastp2p-windows-x86_64.exe'
-            $asset = @($release.assets | Where-Object name -CEQ $fpName)
+            $fpExeName = 'fastp2p-windows-x86_64.exe'
+            $fpZipName = "fastp2p-windows-x86_64-v$fpVersion.zip"
+            $asset = @($release.assets | Where-Object name -CEQ $fpExeName)
             if ($release.prerelease -or $release.draft -or $release.tag_name -cne "fastp2p-client-v$fpVersion" -or
                 $fpVersion -cnotmatch $semVerPattern -or $asset.Count -ne 1 -or $asset[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
               throw 'Invalid FastP2P release or missing Windows SHA-256.'
             }
             $fpHash = $asset[0].digest.Substring(7)
-            $fpPath = "urlfile-repo\file\$fpName"
+            $fpZipPath = "urlfile-repo\file\$fpZipName"
             if ($published.fpversion -and [version]$published.fpversion -gt [version]$fpVersion) {
               throw 'Refusing to downgrade FastP2P.'
             }
+            $fpZipValid = $false
+            if (Test-Path $fpZipPath) {
+              Add-Type -AssemblyName System.IO.Compression.FileSystem
+              try {
+                $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $fpZipPath).Path)
+                try {
+                  $entry = $zip.GetEntry('fastp2p.exe')
+                  if ($entry) {
+                    $sha = [System.Security.Cryptography.SHA256]::Create()
+                    try {
+                      $stream = $entry.Open()
+                      try {
+                        $entryHash = ([BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')).ToLowerInvariant()
+                        $fpZipValid = $entryHash -eq $fpHash
+                      } finally { $stream.Dispose() }
+                    } finally { $sha.Dispose() }
+                  }
+                } finally { $zip.Dispose() }
+              } catch { $fpZipValid = $false }
+            }
             if ($published.fpversion -ne $fpVersion -or $published.fpsha256 -ne $fpHash -or
-                $published.fpurl -cne "https://file.gldhn.top/file/$fpName" -or !(Test-Path $fpPath) -or
-                (Get-FileHash $fpPath -Algorithm SHA256).Hash -ne $fpHash) {
+                $published.fpurl -cne "https://file.gldhn.top/file/$fpZipName" -or !$fpZipValid) {
               "fp_version=$fpVersion" >> $env:GITHUB_OUTPUT
               "fp_sha256=$fpHash" >> $env:GITHUB_OUTPUT
             }
-            Write-Host "FastP2P: $fpVersion; published: $($published.fpversion)"
+            Write-Host "FastP2P: $fpVersion; published: $($published.fpversion); archive: $fpZipName"
           }
 
           $hasLocalConfig = (Test-Path "remote-config\nodes-v1.json") -or
@@ -199,9 +219,46 @@ jobs:
           Write-Host "OpenP2P: $coreVersion; published: $publishedCoreVersion; update: $coreUpdate"
           Write-Host "Remote config: local=$hasLocalConfig; missing_local=$missingLocalAsset; update=$configUpdate"
 
-  publish:
+  android:
     needs: check
-    if: needs.check.outputs.app_update == 'true' || needs.check.outputs.core_update == 'true' || needs.check.outputs.fp_version != '' || needs.check.outputs.config_update == 'true'
+    if: needs.check.outputs.app_update == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Guailoudou/OPL_flutter
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.4'
+      - run: flutter pub get
+      - name: Build unsigned universal APK
+        env:
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
+          VERSION_CODE: ${{ needs.check.outputs.app_version_code }}
+        run: flutter build apk --release --no-pub --build-name="$APP_VERSION" --build-number="$VERSION_CODE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-unsigned
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [check, android]
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      ((needs.check.outputs.app_update == 'true' && needs.android.result == 'success') ||
+       (needs.check.outputs.app_update != 'true' &&
+        (needs.check.outputs.core_update == 'true' || needs.check.outputs.fp_version != '' || needs.check.outputs.config_update == 'true')))
     runs-on: windows-latest
     environment: release
     permissions:
@@ -226,6 +283,29 @@ jobs:
             git clone https://github.com/Guailoudou/openp2p.git openp2p-repo
             if ($LASTEXITCODE -ne 0) { throw "Failed to clone openp2p repository." }
           }
+
+      - name: Download unsigned universal APK
+        if: needs.check.outputs.app_update == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: android-unsigned
+          path: ${{ runner.temp }}/android
+
+      - name: Sign and verify Android APK
+        id: android
+        if: needs.check.outputs.app_update == 'true'
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          $apk = "${{ needs.check.outputs.app_version }}.apk"
+          $tools = Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory |
+            Where-Object Name -Match '^\d+\.\d+\.\d+$' | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          .\scripts\Sign-Android.ps1 -BuildTools $tools.FullName -UnsignedApk "$env:RUNNER_TEMP\android\app-release.apk" -SignedApk $apk
+          "apk=$apk" >> $env:GITHUB_OUTPUT
 
       - name: Setup MSBuild
         if: needs.check.outputs.app_update == 'true'
@@ -312,6 +392,17 @@ jobs:
           $update | Add-Member -NotePropertyName appVersion -NotePropertyValue "${{ needs.check.outputs.app_version }}" -Force
           $update.upurl = "https://file.gldhn.top/file/uppack/$appZip"
           $update.uphash = "${{ steps.app_package.outputs.md5 }}"
+          $apk = "${{ steps.android.outputs.apk }}"
+          if ($apk) {
+            Copy-Item $apk "urlfile-repo\file\uppack\$apk"
+            $android = [ordered]@{
+              url = "https://file.gldhn.top/file/uppack/$apk"
+              sha256 = (Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+            $update | Add-Member -NotePropertyName android -NotePropertyValue $android -Force
+          } elseif ($update.android) {
+            throw 'Cannot publish a new app version with stale Android metadata.'
+          }
           $update | ConvertTo-Json -Compress | Set-Content $updatePath -NoNewline
 
       - name: Update OpenP2P
@@ -334,19 +425,28 @@ jobs:
           FP_VERSION: ${{ needs.check.outputs.fp_version }}
           FP_SHA256: ${{ needs.check.outputs.fp_sha256 }}
         run: |
-          $name = 'fastp2p-windows-x86_64.exe'
-          $path = "urlfile-repo\file\$name"
+          $exeName = 'fastp2p-windows-x86_64.exe'
+          $zipName = "fastp2p-windows-x86_64-v$env:FP_VERSION.zip"
+          $zipPath = "urlfile-repo\file\$zipName"
+          $stageDir = Join-Path $env:RUNNER_TEMP "fastp2p-$env:FP_VERSION"
+          $stagedExe = Join-Path $stageDir 'fastp2p.exe'
           $updatePath = 'urlfile-repo\file\json\update.json'
           $update = Get-Content $updatePath -Raw | ConvertFrom-Json
           if ($update.fpversion -and [version]$update.fpversion -gt [version]$env:FP_VERSION) {
             throw 'A newer FastP2P has already been published.'
           }
-          $url = "https://github.com/windows0041/fastp2p/releases/download/fastp2p-client-v$env:FP_VERSION/$name"
-          Invoke-WebRequest $url -OutFile $path -MaximumRetryCount 2
-          if ((Get-FileHash $path -Algorithm SHA256).Hash -ne $env:FP_SHA256) { throw 'FastP2P SHA-256 mismatch.' }
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+          try {
+            $url = "https://github.com/windows0041/fastp2p/releases/download/fastp2p-client-v$env:FP_VERSION/$exeName"
+            Invoke-WebRequest $url -OutFile $stagedExe -MaximumRetryCount 2
+            if ((Get-FileHash $stagedExe -Algorithm SHA256).Hash -ne $env:FP_SHA256) { throw 'FastP2P SHA-256 mismatch.' }
+            Compress-Archive -Path $stagedExe -DestinationPath $zipPath -Force
+          } finally {
+            Remove-Item $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
           $update | Add-Member -NotePropertyMembers @{
             fpversion = $env:FP_VERSION
-            fpurl = "https://file.gldhn.top/file/$name"
+            fpurl = "https://file.gldhn.top/file/$zipName"
             fpsha256 = $env:FP_SHA256
           } -Force
           $update | ConvertTo-Json -Depth 100 -Compress | Set-Content $updatePath -NoNewline
@@ -430,6 +530,13 @@ jobs:
             "  - MD5: ``$exeMd5``"
             "  - SHA256: ``$exeSha256``"
           )
+          $assets = @($appZip, $exePath)
+          $apk = "${{ steps.android.outputs.apk }}"
+          if ($apk) {
+            $assets += $apk
+            $apkHash = (Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines += @("- ``$apk``", "  - SHA256: ``$apkHash``")
+          }
           Set-Content -Path $releaseNotesFile -Value ($lines -join "`n") -Encoding UTF8 -NoNewline
 
           gh release view $tag *> $null
@@ -438,10 +545,10 @@ jobs:
           if ($releaseExists) {
             gh release edit $tag --title $title --notes-file $releaseNotesFile
             if ($LASTEXITCODE -ne 0) { throw "Failed to update GitHub Release $tag." }
-            gh release upload $tag $appZip $exePath --clobber
+            gh release upload $tag @assets --clobber
             if ($LASTEXITCODE -ne 0) { throw "Failed to upload assets to GitHub Release $tag." }
           } else {
-            gh release create $tag $appZip $exePath --target $env:TARGET_SHA --title $title --notes-file $releaseNotesFile
+            gh release create $tag @assets --target $env:TARGET_SHA --title $title --notes-file $releaseNotesFile
             if ($LASTEXITCODE -ne 0) { throw "Failed to create GitHub Release $tag." }
           }
 

@@ -283,7 +283,9 @@ namespace OPL_WpfApp
 
         private void Multput(object sender, RoutedEventArgs e)
         {
-            minui.Mult mult = new minui.Mult(LocalUid);
+            string nodeTag = GetExportableNodeTag();
+            string nodeName = GetSelectedNode()?.Name;
+            minui.Mult mult = new minui.Mult(LocalUid, nodeTag, nodeName);
             mult.Owner = this;
             mult.Topmost = true;
             mult.ShowDialog();

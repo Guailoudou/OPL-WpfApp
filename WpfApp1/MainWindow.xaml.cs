@@ -42,6 +42,9 @@ namespace OPL_WpfApp
         public static bool over = true;
         int tcpnum = 0;
         NotifyIcon notifyIcon;
+        private MenuItem trayStatusItem;
+        private MenuItem trayToggleRunItem;
+        private MenuItem trayCopyUidItem;
 
         public MainWindow_opl(string[] args)
         {
@@ -66,9 +69,10 @@ namespace OPL_WpfApp
                 Logger.Log("[提示] 当前操作系统版本过低，为防止显示问题已自动切换为黑夜模式");
             }
             else GetTheme();
-            
+
             updateCheck = UpdateService.Default.CheckAsync(set.settings);
-            if (FastP2pSupport.IsSupportedPlatform && System.IO.File.Exists(FastP2pSupport.ExecutablePath))
+            if (FastP2pSupport.IsSupportedPlatform &&
+                (System.IO.File.Exists(FastP2pSupport.ExecutablePath) || set.settings.DualCoreHostCompat))
                 _ = PreloadFastP2pCoreAsync();
             var cachedNodes = catalogs.ReadNodes();
             if (cachedNodes != null)
@@ -80,8 +84,8 @@ namespace OPL_WpfApp
             ver.Content = AppVersion.Display;
             AboutVersionText.Text = AppVersion.Display;
             string bgColor = ExtractBackgroundColor(args);
-            if(bgColor != null) ColorBlock.SelectColor = new System.Windows.Media.SolidColorBrush(set.ParseColor(bgColor));
-            
+            if (bgColor != null) ColorBlock.SelectColor = new System.Windows.Media.SolidColorBrush(set.ParseColor(bgColor));
+
             Initialization();
 
             ets = new etstart(this);
@@ -91,13 +95,27 @@ namespace OPL_WpfApp
             this.notifyIcon.Text = "OPL 联机工具";
             this.notifyIcon.Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Windows.Forms.Application.ExecutablePath);
             this.notifyIcon.Visible = true;
-            
-            MenuItem show = new MenuItem("显示窗口");
+
+            trayStatusItem = new MenuItem("状态：未启动") { Enabled = false };
+            trayToggleRunItem = new MenuItem("启动连接");
+            trayToggleRunItem.Click += TrayToggleRun_Click;
+            trayCopyUidItem = new MenuItem("复制本机 UID");
+            trayCopyUidItem.Click += TrayCopyUid_Click;
+            MenuItem show = new MenuItem("显示主窗口");
             show.Click += Show;
             MenuItem exit = new MenuItem("退出");
             exit.Click += Close;
-            MenuItem[] mis = new MenuItem[] { show, exit };
-            notifyIcon.ContextMenu = new ContextMenu(mis);
+            notifyIcon.ContextMenu = new ContextMenu(new[]
+            {
+                trayStatusItem,
+                new MenuItem("-"),
+                trayToggleRunItem,
+                trayCopyUidItem,
+                new MenuItem("-"),
+                show,
+                exit
+            });
+            UpdateTrayStatus();
 
             this.notifyIcon.MouseDoubleClick += (o, e) =>
             {
@@ -148,6 +166,9 @@ namespace OPL_WpfApp
             JoinEasyTierButton.IsEnabled = canEdit;
             LeaveEasyTierButton.IsEnabled = eton;
             openbutton.IsEnabled = !eton;
+            if (TunnelSceneCombo != null) TunnelSceneCombo.IsEnabled = canEdit;
+            if (SaveSceneButton != null) SaveSceneButton.IsEnabled = canEdit;
+            if (DeleteSceneButton != null) DeleteSceneButton.IsEnabled = canEdit && TunnelSceneCombo?.SelectedItem != null;
 
             if (!tunnel.getruning())
             {
@@ -157,6 +178,112 @@ namespace OPL_WpfApp
 
             foreach (Controls.TunnelListItem item in sdlist.Items)
                 item.SetEditingEnabled(canEdit);
+
+            UpdateTrayStatus();
+        }
+
+        private void TrayToggleRun_Click(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_isWindowClosing || eton)
+                    return;
+                Strapp();
+            }));
+        }
+
+        private void TrayCopyUid_Click(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                string uid = LocalUid;
+                if (string.IsNullOrWhiteSpace(uid))
+                    return;
+                if (Copy_text(uid) && notifyIcon != null)
+                {
+                    try
+                    {
+                        notifyIcon.ShowBalloonTip(2000, "OPL 联机工具", "已复制本机 UID：" + uid, System.Windows.Forms.ToolTipIcon.Info);
+                    }
+                    catch { }
+                }
+            }));
+        }
+
+        private void UpdateTrayStatus()
+        {
+            if (notifyIcon == null || trayStatusItem == null || trayToggleRunItem == null)
+                return;
+
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(UpdateTrayStatus));
+                return;
+            }
+
+            int enabledTunnels = 0;
+            int connectedTunnels = 0;
+            if (sjson?.config?.Apps != null)
+            {
+                foreach (userdata.App app in sjson.config.Apps)
+                {
+                    if (app == null || app.Enabled == 0)
+                        continue;
+                    enabledTunnels++;
+                    string stateKey = (app.Protocol ?? "tcp").ToLowerInvariant() + ":" + app.SrcPort;
+                    if (on && state.TryGetValue(stateKey, out int appState) && appState == 2)
+                        connectedTunnels++;
+                }
+            }
+
+            string statusSummary;
+            if (eton)
+            {
+                statusSummary = "EasyTier 组网运行中";
+                trayToggleRunItem.Text = "启动连接";
+                trayToggleRunItem.Enabled = false;
+            }
+            else if (on)
+            {
+                string coreName = _activeCoreIsFastP2p
+                    ? "FastP2P"
+                    : (_fastP2pCompanionOnline ? "OpenP2P+FastP2P" : "OpenP2P");
+                if (fsterto)
+                {
+                    statusSummary = enabledTunnels > 0
+                        ? $"{coreName} 已连接（隧道 {connectedTunnels}/{enabledTunnels}）"
+                        : $"{coreName} 服务已连接";
+                }
+                else
+                {
+                    statusSummary = enabledTunnels > 0
+                        ? $"{coreName} 连接中（隧道 {connectedTunnels}/{enabledTunnels}）"
+                        : $"{coreName} 正在连接…";
+                }
+                trayToggleRunItem.Text = "停止连接";
+                trayToggleRunItem.Enabled = true;
+            }
+            else
+            {
+                statusSummary = enabledTunnels > 0
+                    ? $"未启动（已启用 {enabledTunnels} 条隧道）"
+                    : "未启动";
+                trayToggleRunItem.Text = "启动连接";
+                trayToggleRunItem.Enabled = true;
+            }
+
+            trayStatusItem.Text = "状态：" + statusSummary;
+            if (trayCopyUidItem != null)
+                trayCopyUidItem.Enabled = !string.IsNullOrWhiteSpace(LocalUid);
+
+            string tooltip = $"OPL 联机工具 - {statusSummary}";
+            if (tooltip.Length > 63)
+                tooltip = tooltip.Substring(0, 62) + "…";
+            try
+            {
+                notifyIcon.Text = tooltip;
+            }
+            catch { }
         }
     }
 }

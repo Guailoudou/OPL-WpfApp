@@ -94,7 +94,7 @@ namespace userdata
         public string EtHash { get; set; }
 
         public bool HasFastP2p => userdata.AppVersion.ParseSemVer(FpVersion) != null &&
-            FpUrl == FastP2pSupport.ReleaseDownloadUrl && FpSha256?.Length == 64 &&
+            FastP2pSupport.IsValidReleaseUrl(FpVersion, FpUrl) && FpSha256?.Length == 64 &&
             Array.TrueForAll(FpSha256.ToCharArray(), Uri.IsHexDigit);
 
         public bool IsNewerThanCurrent()

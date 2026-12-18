@@ -574,6 +574,29 @@ namespace OPL_WpfApp
             set.Write();
         }
 
+        private void DualCoreHostCompat_Checked(object sender, RoutedEventArgs e)
+        {
+            set.settings.DualCoreHostCompat = true;
+            set.Write();
+            Logger.Log("[提示] 已开启双核兼容模式：使用 OpenP2P 节点时将同时挂载 FastP2P 监听，允许 FastP2P 好友直接连入");
+            if (FastP2pSupport.IsSupportedPlatform)
+            {
+                if (on && !_activeCoreIsFastP2p && virtualNetworkId == 0)
+                    _ = StartFastP2pCompanionAsync(System.Threading.Interlocked.Read(ref _processGeneration), LocalUid);
+                else if (!File.Exists(FastP2pSupport.ExecutablePath))
+                    _ = PreloadFastP2pCoreAsync();
+            }
+        }
+
+        private void DualCoreHostCompat_Unchecked(object sender, RoutedEventArgs e)
+        {
+            set.settings.DualCoreHostCompat = false;
+            set.Write();
+            StopFastP2pCompanionProcess();
+            UpdateTrayStatus();
+            Logger.Log("[提示] 已关闭双核兼容模式");
+        }
+
         private void SetThene(string theme)
         {
             set.settings.Theme = theme;
@@ -647,6 +670,11 @@ namespace OPL_WpfApp
             {
                 CleanLogCheck.IsChecked = true;
             }
+            if (DualCoreHostCompatCheck != null)
+            {
+                DualCoreHostCompatCheck.IsEnabled = FastP2pSupport.IsSupportedPlatform;
+                DualCoreHostCompatCheck.IsChecked = FastP2pSupport.IsSupportedPlatform && set.settings.DualCoreHostCompat;
+            }
             LoadCustomBackgroundSettings();
             Autoup_bootn.Checked += Auto_boot;
             Autoup_bootn.Unchecked += UnAuto_boot;
@@ -671,6 +699,12 @@ namespace OPL_WpfApp
 
             CleanLogCheck.Checked += CleanLog_ev;
             CleanLogCheck.Unchecked += UnCleanLog_ev;
+
+            if (DualCoreHostCompatCheck != null)
+            {
+                DualCoreHostCompatCheck.Checked += DualCoreHostCompat_Checked;
+                DualCoreHostCompatCheck.Unchecked += DualCoreHostCompat_Unchecked;
+            }
 
             string newuuid;
             try
