@@ -48,25 +48,20 @@ namespace OPL_WpfApp
                 return (null, null);
             }
 
+            if (!info.PlayersOnline.HasValue || info.PlayersOnline.Value < 0)
+                return (null, null);
+
             string badge;
             string playersDesc;
-            if (info.PlayersOnline.HasValue && info.PlayersOnline.Value >= 0)
+            if (info.PlayersMax.HasValue && info.PlayersMax.Value > 0)
             {
-                if (info.PlayersMax.HasValue && info.PlayersMax.Value > 0)
-                {
-                    badge = $"MC {info.PlayersOnline.Value}/{info.PlayersMax.Value}";
-                    playersDesc = $"在线 {info.PlayersOnline.Value}/{info.PlayersMax.Value} 人";
-                }
-                else
-                {
-                    badge = $"MC {info.PlayersOnline.Value}人";
-                    playersDesc = $"在线 {info.PlayersOnline.Value} 人";
-                }
+                badge = $"{info.PlayersOnline.Value}/{info.PlayersMax.Value}";
+                playersDesc = $"在线 {info.PlayersOnline.Value}/{info.PlayersMax.Value} 人";
             }
             else
             {
-                badge = "MC";
-                playersDesc = "已识别为 Minecraft 服务端";
+                badge = $"{info.PlayersOnline.Value}人";
+                playersDesc = $"在线 {info.PlayersOnline.Value} 人";
             }
 
             string verPart = string.IsNullOrWhiteSpace(info.VersionName) ? "Minecraft" : $"Minecraft {info.VersionName}";
