@@ -68,13 +68,19 @@
                            TextTrimming="CharacterEllipsis"/>
             </StackPanel>
 
-            <!-- Protocol Pill + Port Mapping -->
+            <!-- Protocol Pill + MC Online Pill + Port Mapping -->
             <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
-                <Border x:Name="ProtocolBadge" HorizontalAlignment="Left" CornerRadius="5" Padding="7,2"
-                        Background="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}">
-                    <TextBlock x:Name="ProtocolText" FontSize="11" FontWeight="SemiBold"
-                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
-                </Border>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="ProtocolBadge" HorizontalAlignment="Left" CornerRadius="5" Padding="7,2"
+                            Background="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}">
+                        <TextBlock x:Name="ProtocolText" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
+                    </Border>
+                    <Border x:Name="McInfoBadge" Visibility="Collapsed" CornerRadius="5" Padding="6,2" Margin="6,0,0,0"
+                            Background="#1E10B981" VerticalAlignment="Center">
+                        <TextBlock x:Name="McInfoText" FontSize="11" FontWeight="SemiBold" Foreground="#10B981"/>
+                    </Border>
+                </StackPanel>
                 <TextBlock x:Name="PortText" Margin="0,5,0,0" FontSize="12.5"
                            FontFamily="{StaticResource AppMonoFontFamily}"
                            Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"

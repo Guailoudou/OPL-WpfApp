@@ -23,7 +23,55 @@ namespace OPL_WpfApp
 
         private Dictionary<string, int> state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, string> _tunnelConnectModes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, Multicast.McServerInfo> _tunnelMcInfo = new Dictionary<string, Multicast.McServerInfo>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<int, string> iplink = new Dictionary<int, string>();
+
+        private void OnMcStatusChanged(int port, Multicast.McServerInfo info)
+        {
+            string stateKey = "tcp:" + port;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (info == null)
+                    _tunnelMcInfo.Remove(stateKey);
+                else
+                    _tunnelMcInfo[stateKey] = info;
+                UpdateTunnelStatus(stateKey);
+            }));
+        }
+
+        private (string badgeText, string tooltip) ResolveTunnelMcBadge(string stateKey, bool enabled)
+        {
+            if (!on || !enabled ||
+                !state.TryGetValue(stateKey, out int appState) || appState != 2 ||
+                !_tunnelMcInfo.TryGetValue(stateKey, out Multicast.McServerInfo info) || info == null)
+            {
+                return (null, null);
+            }
+
+            string badge;
+            string playersDesc;
+            if (info.PlayersOnline.HasValue && info.PlayersOnline.Value >= 0)
+            {
+                if (info.PlayersMax.HasValue && info.PlayersMax.Value > 0)
+                {
+                    badge = $"MC {info.PlayersOnline.Value}/{info.PlayersMax.Value}";
+                    playersDesc = $"在线 {info.PlayersOnline.Value}/{info.PlayersMax.Value} 人";
+                }
+                else
+                {
+                    badge = $"MC {info.PlayersOnline.Value}人";
+                    playersDesc = $"在线 {info.PlayersOnline.Value} 人";
+                }
+            }
+            else
+            {
+                badge = "MC";
+                playersDesc = "已识别为 Minecraft 服务端";
+            }
+
+            string verPart = string.IsNullOrWhiteSpace(info.VersionName) ? "Minecraft" : $"Minecraft {info.VersionName}";
+            return (badge, $"{verPart} · {playersDesc}（已开启局域网发现）");
+        }
 
         private string ResolveTunnelConnectMode(string stateKey, bool enabled)
         {
@@ -108,7 +156,9 @@ namespace OPL_WpfApp
                 {
                     var resolved = ResolveTunnelStatus(stateKey, item.IsTunnelEnabled);
                     string mode = ResolveTunnelConnectMode(stateKey, item.IsTunnelEnabled);
+                    var mcBadge = ResolveTunnelMcBadge(stateKey, item.IsTunnelEnabled);
                     item.UpdateStatus(resolved.brush, resolved.text, mode);
+                    item.UpdateMcInfo(mcBadge.badgeText, mcBadge.tooltip);
                     if (tunnel != null && tunnel.getruning() && tunellipse != null)
                         tunellipse.Fill = resolved.brush;
                     matched = true;
@@ -139,7 +189,9 @@ namespace OPL_WpfApp
                 {
                     var resolved = ResolveTunnelStatus(item.StateKey, item.IsTunnelEnabled);
                     string mode = ResolveTunnelConnectMode(item.StateKey, item.IsTunnelEnabled);
+                    var mcBadge = ResolveTunnelMcBadge(item.StateKey, item.IsTunnelEnabled);
                     item.UpdateStatus(resolved.brush, resolved.text, mode);
+                    item.UpdateMcInfo(mcBadge.badgeText, mcBadge.tooltip);
                     if (on && item.IsTunnelEnabled && tunnel != null && tunnel.getruning() && tunellipse != null)
                         tunellipse.Fill = resolved.brush;
                 }
@@ -319,8 +371,10 @@ namespace OPL_WpfApp
 
                     var item = new TunnelListItem();
                     string connectMode = ResolveTunnelConnectMode(stateKey, isEnabled);
+                    var mcBadge = ResolveTunnelMcBadge(stateKey, isEnabled);
                     item.Bind(index, app.AppName, app.PeerNode, app.Protocol, app.DstPort, app.SrcPort,
                         iplink_str, isEnabled, resolved.brush, resolved.text, connectMode);
+                    item.UpdateMcInfo(mcBadge.badgeText, mcBadge.tooltip);
                     item.SetEditingEnabled(!on);
                     item.EnabledChanged += TunnelItem_EnabledChanged;
                     item.CopyRequested += CopyipLink;

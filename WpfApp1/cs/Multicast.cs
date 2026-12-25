@@ -33,6 +33,15 @@ namespace userdata
         private static Task _loopTask;
         private static long _sessionGeneration;
 
+        public sealed class McServerInfo
+        {
+            public string VersionName { get; set; }
+            public int? PlayersOnline { get; set; }
+            public int? PlayersMax { get; set; }
+        }
+
+        public static event Action<int, McServerInfo> McStatusChanged;
+
         private sealed class BroadcastEntry
         {
             public int Port { get; set; }
@@ -93,9 +102,15 @@ namespace userdata
 
                     if (probe.IsMinecraft)
                     {
-                        string motd = BuildMotd(tunnelName, probe.VersionName, probe.PlayersOnline, probe.PlayersMax);
+                        string motd = BuildMotd(tunnelName, probe.VersionName);
                         string reason = BuildSlpLogReason(probe);
                         AddOrUpdateEntry(generation, srcPort, tunnelName, motd, slpVerified: true, reason: reason);
+                        NotifyMcStatusChanged(srcPort, new McServerInfo
+                        {
+                            VersionName = probe.VersionName,
+                            PlayersOnline = probe.PlayersOnline,
+                            PlayersMax = probe.PlayersMax
+                        });
                         return;
                     }
 
@@ -103,7 +118,7 @@ namespace userdata
                     if (!fallbackAdded && isFallbackCandidate)
                     {
                         fallbackAdded = true;
-                        string fallbackMotd = BuildMotd(tunnelName, null, null, null);
+                        string fallbackMotd = BuildMotd(tunnelName, null);
                         AddOrUpdateEntry(generation, srcPort, tunnelName, fallbackMotd, slpVerified: false, reason: "按端口/名称兜底识别为 MC");
                     }
 
@@ -166,6 +181,8 @@ namespace userdata
             if (removed)
                 Logger.Log($"[提示]移除虚拟局域网发现 port:{srcPort}");
 
+            NotifyMcStatusChanged(srcPort, null);
+
             if (shouldStopLoop && ctsToStop != null)
             {
                 try { ctsToStop.Cancel(); } catch { }
@@ -178,6 +195,7 @@ namespace userdata
         public static void Stop()
         {
             bool hadEntries;
+            List<int> clearedPorts;
             CancellationTokenSource ctsToStop;
             List<CancellationTokenSource> probesToCancel;
 
@@ -185,6 +203,7 @@ namespace userdata
             {
                 _sessionGeneration++;
                 hadEntries = ActiveEntries.Count > 0;
+                clearedPorts = ActiveEntries.Keys.ToList();
                 ActiveEntries.Clear();
 
                 probesToCancel = PendingProbes.Values.ToList();
@@ -194,6 +213,9 @@ namespace userdata
                 _loopCts = null;
                 _loopTask = null;
             }
+
+            foreach (int p in clearedPorts)
+                NotifyMcStatusChanged(p, null);
 
             foreach (CancellationTokenSource probe in probesToCancel)
             {
@@ -323,6 +345,7 @@ namespace userdata
             try
             {
                 SlpProbeResult probe = await ProbeMinecraftSlpAsync(port, SlpProbeTimeoutMs, ct).ConfigureAwait(false);
+                bool shouldNotify = false;
                 lock (Sync)
                 {
                     if (_sessionGeneration != expectedGeneration || !ActiveEntries.TryGetValue(port, out BroadcastEntry entry))
@@ -331,7 +354,20 @@ namespace userdata
                     entry.LastRefreshUtc = DateTime.UtcNow;
                     entry.RefreshInFlight = false;
                     if (probe.IsMinecraft)
-                        entry.Motd = BuildMotd(tunnelName, probe.VersionName, probe.PlayersOnline, probe.PlayersMax);
+                    {
+                        entry.Motd = BuildMotd(tunnelName, probe.VersionName);
+                        shouldNotify = true;
+                    }
+                }
+
+                if (shouldNotify)
+                {
+                    NotifyMcStatusChanged(port, new McServerInfo
+                    {
+                        VersionName = probe.VersionName,
+                        PlayersOnline = probe.PlayersOnline,
+                        PlayersMax = probe.PlayersMax
+                    });
                 }
             }
             catch
@@ -345,6 +381,15 @@ namespace userdata
                     }
                 }
             }
+        }
+
+        private static void NotifyMcStatusChanged(int port, McServerInfo info)
+        {
+            try
+            {
+                McStatusChanged?.Invoke(port, info);
+            }
+            catch { }
         }
 
         internal static bool IsLikelyMinecraftFallback(string tunnelName, int dstPort)
@@ -380,25 +425,13 @@ namespace userdata
             return sb.ToString();
         }
 
-        internal static string BuildMotd(string tunnelName, string mcVersion, int? playersOnline, int? playersMax)
+        internal static string BuildMotd(string tunnelName, string mcVersion)
         {
             string safeName = SanitizeMotdPart(tunnelName);
             if (string.IsNullOrEmpty(safeName))
                 safeName = "远程世界";
 
             string safeVersion = SanitizeMotdPart(mcVersion);
-            string playerPart = null;
-            if (playersOnline.HasValue && playersOnline.Value >= 0)
-            {
-                playerPart = playersMax.HasValue && playersMax.Value > 0
-                    ? $"§a[{playersOnline.Value}/{playersMax.Value}]"
-                    : $"§a[{playersOnline.Value}人在线]";
-            }
-
-            if (!string.IsNullOrEmpty(safeVersion) && !string.IsNullOrEmpty(playerPart))
-                return $"§2§l[OPL]§b{safeName} §7({safeVersion}) {playerPart}";
-            if (!string.IsNullOrEmpty(playerPart))
-                return $"§2§l[OPL]§b{safeName} {playerPart}";
             if (!string.IsNullOrEmpty(safeVersion))
                 return $"§2§l[OPL]§b{safeName} §7({safeVersion})";
 

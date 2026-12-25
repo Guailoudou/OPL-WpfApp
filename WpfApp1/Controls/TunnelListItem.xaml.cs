@@ -75,8 +75,25 @@ namespace OPL_WpfApp.Controls
             AddressText.Text = address;
             EnabledCheckBox.IsChecked = enabled;
             UpdateStatus(statusBrush, statusText, connectMode);
+            UpdateMcInfo(null, null);
             CardBorder.Opacity = enabled ? 1.0 : 0.68;
             _updating = false;
+        }
+
+        public void UpdateMcInfo(string badgeText, string tooltip)
+        {
+            if (string.IsNullOrWhiteSpace(badgeText))
+            {
+                McInfoBadge.Visibility = Visibility.Collapsed;
+                McInfoText.Text = string.Empty;
+                McInfoBadge.ToolTip = null;
+            }
+            else
+            {
+                McInfoText.Text = badgeText;
+                McInfoBadge.ToolTip = string.IsNullOrWhiteSpace(tooltip) ? null : tooltip;
+                McInfoBadge.Visibility = Visibility.Visible;
+            }
         }
 
         public void UpdateStatus(Brush statusBrush, string statusText, string connectMode = null)

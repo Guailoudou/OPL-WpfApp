@@ -49,6 +49,7 @@ namespace OPL_WpfApp
         public MainWindow_opl(string[] args)
         {
             InitializeComponent();
+            Multicast.McStatusChanged += OnMcStatusChanged;
             LoadEasyTierPeers();
             WindowHelper.CenterOnScreen(this);
             Logger logger = new Logger(richOutput);

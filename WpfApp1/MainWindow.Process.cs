@@ -497,6 +497,7 @@ namespace OPL_WpfApp
             _openP2pGenericPeerOffline = false;
             TelemetryService.Instance.EndConnectionRun();
             StopAllKeepAlives();
+            _tunnelMcInfo.Clear();
             Multicast.Stop();
 
             bool wasRunning = on || process != null;
@@ -1153,6 +1154,7 @@ namespace OPL_WpfApp
                         Logger.Log("[错误] 隧道本地端口为 " + ev.StateKey + " 断开连接");
                         state[ev.StateKey] = 1;
                         _tunnelConnectModes.Remove(ev.StateKey);
+                        _tunnelMcInfo.Remove(ev.StateKey);
                         StopTcpKeepAlive(ev.StateKey);
                         if (string.Equals(ev.Protocol, "tcp", StringComparison.OrdinalIgnoreCase))
                             Multicast.UnregisterPort(ev.Port);
