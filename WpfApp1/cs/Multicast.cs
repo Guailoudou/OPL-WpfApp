@@ -632,6 +632,7 @@ namespace userdata
                         payload[handshake.Length] = 0x01;
                         payload[handshake.Length + 1] = 0x00;
 
+                        var statusSw = System.Diagnostics.Stopwatch.StartNew();
                         await stream.WriteAsync(payload, 0, payload.Length, token).ConfigureAwait(false);
                         await stream.FlushAsync(token).ConfigureAwait(false);
 
@@ -648,6 +649,7 @@ namespace userdata
                             return result;
 
                         byte[] jsonBytes = await ReadExactAsync(stream, jsonLen, token).ConfigureAwait(false);
+                        statusSw.Stop();
                         if (jsonBytes == null)
                             return result;
 
@@ -658,6 +660,8 @@ namespace userdata
                             return result;
 
                         result.IsMinecraft = true;
+                        // 先用端到端 SLP Status 往返耗时覆盖本地 TUN/回环的假 1ms TCP 握手延迟
+                        result.LatencyMs = (int)Math.Max(1, statusSw.ElapsedMilliseconds);
                         result.VersionName = StripMcFormatting(obj["version"]?["name"]?.Value<string>());
                         result.ProtocolVersion = TryReadNullableInt(obj["version"]?["protocol"]);
                         result.PlayersOnline = TryReadNullableInt(obj["players"]?["online"]);
@@ -682,6 +686,35 @@ namespace userdata
                             }
                             if (names.Count > 0)
                                 result.SamplePlayers = names;
+                        }
+
+                        // 继续发送标准 SLP Ping (0x01) -> Pong (0x01) 测真实应用层 RTT
+                        try
+                        {
+                            long pingToken = DateTime.UtcNow.Ticks;
+                            byte[] pingPacket = new byte[10];
+                            pingPacket[0] = 0x09; // Packet length = 1 + 8
+                            pingPacket[1] = 0x01; // Packet ID: Ping
+                            for (int i = 0; i < 8; i++)
+                                pingPacket[2 + i] = (byte)((pingToken >> (56 - i * 8)) & 0xFF);
+
+                            var pingSw = System.Diagnostics.Stopwatch.StartNew();
+                            await stream.WriteAsync(pingPacket, 0, pingPacket.Length, token).ConfigureAwait(false);
+                            await stream.FlushAsync(token).ConfigureAwait(false);
+
+                            int pongLen = await ReadVarIntAsync(stream, token).ConfigureAwait(false);
+                            int pongId = pongLen > 0 ? await ReadVarIntAsync(stream, token).ConfigureAwait(false) : -1;
+                            if (pongId == 0x01)
+                            {
+                                byte[] pongPayload = await ReadExactAsync(stream, 8, token).ConfigureAwait(false);
+                                pingSw.Stop();
+                                if (pongPayload != null)
+                                    result.LatencyMs = (int)Math.Max(1, pingSw.ElapsedMilliseconds);
+                            }
+                        }
+                        catch
+                        {
+                            // 部分代理服不响应 Ping 包，回退保留上方 Status RTT
                         }
                     }
                     catch

@@ -181,6 +181,16 @@ namespace OPL_WpfApp
 
         private bool _toolboxQuerying;
 
+        private void AboutSubTab_Checked(object sender, RoutedEventArgs e)
+        {
+            if (AboutSponsorsTabContent == null || AboutToolboxTabContent == null)
+                return;
+
+            bool showToolbox = AboutToolboxTabButton?.IsChecked == true;
+            AboutSponsorsTabContent.Visibility = showToolbox ? Visibility.Collapsed : Visibility.Visible;
+            AboutToolboxTabContent.Visibility = showToolbox ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private async void ToolboxQueryServer_Click(object sender, RoutedEventArgs e)
         {
             await QueryToolboxServerStatusAsync();
