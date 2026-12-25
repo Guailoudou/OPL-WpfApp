@@ -438,6 +438,8 @@ namespace OPL_WpfApp
             try
             {
                 newProcess.Start();
+                if (isFastP2p)
+                    FastP2pSupport.AppendLogBanner("FastP2P Run Start");
                 newProcess.BeginOutputReadLine();
                 newProcess.BeginErrorReadLine();
                 return true;
@@ -498,6 +500,7 @@ namespace OPL_WpfApp
             Multicast.Stop();
 
             bool wasRunning = on || process != null;
+            bool wasFastP2p = _activeCoreIsFastP2p;
             if (tunnel.getruning())
             {
                 tunnel.CloseTunnel();
@@ -531,6 +534,8 @@ namespace OPL_WpfApp
             if (wasRunning)
             {
                 Logger.Log("[提示]----------------------------------程序已停止运行----------------------------------");
+                if (wasFastP2p)
+                    FastP2pSupport.AppendLogBanner("FastP2P Run End");
                 _ = Woplog();
             }
         }
@@ -623,6 +628,7 @@ namespace OPL_WpfApp
                     if (generation != Interlocked.Read(ref _processGeneration))
                         return;
 
+                    FastP2pSupport.AppendLogLine("[companion] " + e.Data);
                     var events = FastP2pSupport.ParseOutputLine(e.Data, null, out string formattedLine, out _, out _);
                     foreach (OpenP2pLogEvent ev in events)
                     {
@@ -644,6 +650,7 @@ namespace OPL_WpfApp
                 {
                     if (string.IsNullOrEmpty(e.Data) || generation != Interlocked.Read(ref _processGeneration))
                         return;
+                    FastP2pSupport.AppendLogLine("[companion][stderr] " + e.Data);
                     Logger.Log("[FastP2P双核兼容] " + e.Data.Trim());
                 };
 
@@ -681,6 +688,7 @@ namespace OPL_WpfApp
                 try
                 {
                     companion.Start();
+                    FastP2pSupport.AppendLogBanner("FastP2P Dual-Core Companion Start");
                     companion.BeginOutputReadLine();
                     companion.BeginErrorReadLine();
                     Logger.Log("[FastP2P双核兼容] 已随 OpenP2P 后台启动房主兼容监听");
@@ -712,6 +720,7 @@ namespace OPL_WpfApp
             if (companion == null)
                 return;
 
+            FastP2pSupport.AppendLogBanner("FastP2P Dual-Core Companion End");
             try
             {
                 if (!companion.HasExited)
@@ -1275,6 +1284,8 @@ namespace OPL_WpfApp
         {
             if (string.IsNullOrWhiteSpace(rawLine) || FastP2pSupport.IsHeartbeatLine(rawLine))
                 return;
+
+            FastP2pSupport.AppendLogLine(rawLine);
 
             lock (_fastP2pLogLock)
             {

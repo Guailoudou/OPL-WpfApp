@@ -37,6 +37,9 @@ namespace userdata
         public const string HostCompanionConfigFileName = "fastp2p.host.config.json";
         public const string IdentityFileName = "fastp2p.identity";
         public const string TokenOverrideFileName = "fastp2p_token.txt";
+        public const string LogFileName = "fastp2p.log";
+        private const long MaxLogFileBytes = 5L * 1024 * 1024;
+        private static readonly object LogFileLock = new object();
 
         public const string ReleaseDownloadUrlPrefix =
             "https://file.gldhn.top/file/fastp2p-windows-x86_64-v";
@@ -63,10 +66,48 @@ namespace userdata
         public static bool IsSupportedPlatform => Environment.Is64BitOperatingSystem;
 
         public static string BinDirectory => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin");
+        public static string LogDirectory => Path.Combine(BinDirectory, "log");
         public static string ExecutablePath => Path.Combine(BinDirectory, ExecutableName);
         public static string ConfigPath => Path.Combine(BinDirectory, ConfigFileName);
         public static string HostCompanionConfigPath => Path.Combine(BinDirectory, HostCompanionConfigFileName);
         public static string IdentityPath => Path.Combine(BinDirectory, IdentityFileName);
+        public static string LogFilePath => Path.Combine(LogDirectory, LogFileName);
+        public static string RotatedLogFilePath => LogFilePath + ".1";
+
+        public static void AppendLogBanner(string title)
+        {
+            AppendLogLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] ----- {title} -----");
+        }
+
+        public static void AppendLogLine(string line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                return;
+
+            string clean = line.TrimEnd('\r', '\n');
+            lock (LogFileLock)
+            {
+                try
+                {
+                    Directory.CreateDirectory(LogDirectory);
+                    if (File.Exists(LogFilePath))
+                    {
+                        var info = new FileInfo(LogFilePath);
+                        if (info.Length >= MaxLogFileBytes)
+                        {
+                            try { if (File.Exists(RotatedLogFilePath)) File.Delete(RotatedLogFilePath); } catch { }
+                            try { File.Move(LogFilePath, RotatedLogFilePath); } catch { }
+                        }
+                    }
+
+                    using (var writer = new StreamWriter(LogFilePath, append: true, encoding: Encoding.UTF8))
+                    {
+                        writer.WriteLine(clean);
+                    }
+                }
+                catch { }
+            }
+        }
 
         public static ulong ResolveToken()
         {

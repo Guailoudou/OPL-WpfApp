@@ -61,6 +61,14 @@ namespace OPL_WpfApp
                         archive.CreateEntryFromFile(newpackopllog, System.IO.Path.GetFileName(newpackopllog));
                     if (File.Exists(newpackoplog))
                         archive.CreateEntryFromFile(newpackoplog, System.IO.Path.GetFileName(newpackoplog));
+                    if (File.Exists(FastP2pSupport.LogFilePath))
+                        archive.CreateEntryFromFile(FastP2pSupport.LogFilePath, System.IO.Path.GetFileName(FastP2pSupport.LogFilePath));
+                    if (File.Exists(FastP2pSupport.RotatedLogFilePath))
+                        archive.CreateEntryFromFile(FastP2pSupport.RotatedLogFilePath, System.IO.Path.GetFileName(FastP2pSupport.RotatedLogFilePath));
+                    if (File.Exists(FastP2pSupport.ConfigPath))
+                        archive.CreateEntryFromFile(FastP2pSupport.ConfigPath, System.IO.Path.GetFileName(FastP2pSupport.ConfigPath));
+                    if (File.Exists(FastP2pSupport.HostCompanionConfigPath))
+                        archive.CreateEntryFromFile(FastP2pSupport.HostCompanionConfigPath, System.IO.Path.GetFileName(FastP2pSupport.HostCompanionConfigPath));
                 }
             }catch (Exception e)
             {
