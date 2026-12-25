@@ -35,8 +35,20 @@ namespace OPL_WpfApp.Controls
             Unloaded += (s, e) => StopErrorTimer();
         }
 
+        private static readonly Brush DirectBadgeBg = FreezeBrush(Color.FromArgb(28, 16, 185, 129));
+        private static readonly Brush DirectBadgeFg = FreezeBrush(Color.FromRgb(16, 185, 129));
+        private static readonly Brush RelayBadgeBg = FreezeBrush(Color.FromArgb(28, 245, 158, 11));
+        private static readonly Brush RelayBadgeFg = FreezeBrush(Color.FromRgb(217, 119, 6));
+
+        private static SolidColorBrush FreezeBrush(Color color)
+        {
+            var b = new SolidColorBrush(color);
+            b.Freeze();
+            return b;
+        }
+
         public void Bind(int index, string name, string uid, string protocol, int remotePort,
-            int localPort, string address, bool enabled, Brush statusBrush, string statusText)
+            int localPort, string address, bool enabled, Brush statusBrush, string statusText, string connectMode = null)
         {
             _updating = true;
             Index = index;
@@ -62,12 +74,12 @@ namespace OPL_WpfApp.Controls
             PortText.Text = remotePort + " → " + localPort;
             AddressText.Text = address;
             EnabledCheckBox.IsChecked = enabled;
-            UpdateStatus(statusBrush, statusText);
+            UpdateStatus(statusBrush, statusText, connectMode);
             CardBorder.Opacity = enabled ? 1.0 : 0.68;
             _updating = false;
         }
 
-        public void UpdateStatus(Brush statusBrush, string statusText)
+        public void UpdateStatus(Brush statusBrush, string statusText, string connectMode = null)
         {
             StatusDot.Fill = statusBrush;
             StatusText.Text = statusText;
@@ -75,6 +87,46 @@ namespace OPL_WpfApp.Controls
             {
                 StatusBadge.Background = new SolidColorBrush(Color.FromArgb(24, scb.Color.R, scb.Color.G, scb.Color.B));
             }
+
+            if (string.Equals(connectMode, "direct", StringComparison.OrdinalIgnoreCase))
+            {
+                ModeText.Text = "直连";
+                ModeBadge.Background = DirectBadgeBg;
+                ModeText.Foreground = DirectBadgeFg;
+                ModeBadge.ToolTip = "P2P 点对点直连";
+                ModeBadge.Visibility = Visibility.Visible;
+            }
+            else if (string.Equals(connectMode, "relay", StringComparison.OrdinalIgnoreCase))
+            {
+                ModeText.Text = "中继";
+                ModeBadge.Background = RelayBadgeBg;
+                ModeText.Foreground = RelayBadgeFg;
+                ModeBadge.ToolTip = "通过中继节点转发";
+                ModeBadge.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ModeBadge.Visibility = Visibility.Collapsed;
+                ModeText.Text = string.Empty;
+            }
+        }
+
+        public void ShowHint(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                ClearHint();
+                return;
+            }
+
+            HintText.Text = message;
+            HintBanner.Visibility = Visibility.Visible;
+        }
+
+        public void ClearHint()
+        {
+            HintBanner.Visibility = Visibility.Collapsed;
+            HintText.Text = string.Empty;
         }
 
         public bool IsPersistentError { get; private set; }

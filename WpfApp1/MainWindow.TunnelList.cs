@@ -22,7 +22,63 @@ namespace OPL_WpfApp
         private static readonly Brush StatusConnectedBrush = new SolidColorBrush(Color.FromRgb(16, 185, 129));
 
         private Dictionary<string, int> state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, string> _tunnelConnectModes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<int, string> iplink = new Dictionary<int, string>();
+
+        private string ResolveTunnelConnectMode(string stateKey, bool enabled)
+        {
+            if (on && enabled &&
+                state.TryGetValue(stateKey, out int appState) && appState == 2 &&
+                _tunnelConnectModes.TryGetValue(stateKey, out string mode))
+            {
+                return mode;
+            }
+            return null;
+        }
+
+        public void ShowConnectingTunnelsHint(string message)
+        {
+            if (sdlist == null || string.IsNullOrWhiteSpace(message))
+                return;
+
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item && item.IsTunnelEnabled)
+                {
+                    int appState;
+                    state.TryGetValue(item.StateKey, out appState);
+                    if (appState != 2)
+                        item.ShowHint(message);
+                }
+            }
+        }
+
+        public void ClearTunnelHintByKey(string stateKey)
+        {
+            if (string.IsNullOrEmpty(stateKey) || sdlist == null)
+                return;
+
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item &&
+                    string.Equals(item.StateKey, stateKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    item.ClearHint();
+                }
+            }
+        }
+
+        public void ClearAllTunnelHints()
+        {
+            if (sdlist == null)
+                return;
+
+            foreach (object raw in sdlist.Items)
+            {
+                if (raw is TunnelListItem item)
+                    item.ClearHint();
+            }
+        }
 
         private (Brush brush, string text) ResolveTunnelStatus(string stateKey, bool enabled)
         {
@@ -51,7 +107,8 @@ namespace OPL_WpfApp
                     string.Equals(item.StateKey, stateKey, StringComparison.OrdinalIgnoreCase))
                 {
                     var resolved = ResolveTunnelStatus(stateKey, item.IsTunnelEnabled);
-                    item.UpdateStatus(resolved.brush, resolved.text);
+                    string mode = ResolveTunnelConnectMode(stateKey, item.IsTunnelEnabled);
+                    item.UpdateStatus(resolved.brush, resolved.text, mode);
                     if (tunnel != null && tunnel.getruning() && tunellipse != null)
                         tunellipse.Fill = resolved.brush;
                     matched = true;
@@ -81,7 +138,8 @@ namespace OPL_WpfApp
                 if (raw is TunnelListItem item)
                 {
                     var resolved = ResolveTunnelStatus(item.StateKey, item.IsTunnelEnabled);
-                    item.UpdateStatus(resolved.brush, resolved.text);
+                    string mode = ResolveTunnelConnectMode(item.StateKey, item.IsTunnelEnabled);
+                    item.UpdateStatus(resolved.brush, resolved.text, mode);
                     if (on && item.IsTunnelEnabled && tunnel != null && tunnel.getruning() && tunellipse != null)
                         tunellipse.Fill = resolved.brush;
                 }
@@ -260,8 +318,9 @@ namespace OPL_WpfApp
                         tunellipse.Fill = resolved.brush;
 
                     var item = new TunnelListItem();
+                    string connectMode = ResolveTunnelConnectMode(stateKey, isEnabled);
                     item.Bind(index, app.AppName, app.PeerNode, app.Protocol, app.DstPort, app.SrcPort,
-                        iplink_str, isEnabled, resolved.brush, resolved.text);
+                        iplink_str, isEnabled, resolved.brush, resolved.text, connectMode);
                     item.SetEditingEnabled(!on);
                     item.EnabledChanged += TunnelItem_EnabledChanged;
                     item.CopyRequested += CopyipLink;

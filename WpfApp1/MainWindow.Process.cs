@@ -39,6 +39,8 @@ namespace OPL_WpfApp
         private bool _activeCoreIsFastP2p;
         private List<userdata.App> _activeFastP2pApps;
         private string _lastOpenP2pConnectMode;
+        private bool _fastP2pRelayObserved;
+        private string _lastFastP2pProgressHint;
         private readonly object _fastP2pLogLock = new object();
         private readonly Queue<string> _fastP2pRawLogLines = new Queue<string>();
         private string _fastP2pLastFailureHint;
@@ -156,6 +158,10 @@ namespace OPL_WpfApp
 
             _activeFastP2pApps = convertedFastP2pApps;
             _lastOpenP2pConnectMode = null;
+            _fastP2pRelayObserved = false;
+            _lastFastP2pProgressHint = null;
+            _tunnelConnectModes.Clear();
+            ClearAllTunnelHints();
             ResetFastP2pFailCapture();
 
             if (!Open(executable, processArguments, isFastP2p))
@@ -319,14 +325,63 @@ namespace OPL_WpfApp
                         out string fpMode);
                     Logger.AppendUiLine(formattedLine);
                     if (fpConnected)
-                        TelemetryService.Instance.MarkCurrentRunSucceeded(fpMode, isTunnelEvent: true);
+                    {
+                        string resolvedFpMode = null;
+                        if (string.Equals(fpMode, "relay", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _fastP2pRelayObserved = true;
+                            resolvedFpMode = "relay";
+                            TelemetryService.Instance.MarkCurrentRunSucceeded("relay", isTunnelEvent: true);
+                        }
+                        else if (!_fastP2pRelayObserved)
+                        {
+                            resolvedFpMode = fpMode;
+                            TelemetryService.Instance.MarkCurrentRunSucceeded(fpMode, isTunnelEvent: true);
+                        }
+
+                        if (!string.IsNullOrEmpty(resolvedFpMode) && _activeFastP2pApps != null)
+                        {
+                            string capturedMode = resolvedFpMode;
+                            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+                            {
+                                if (generation != Interlocked.Read(ref _processGeneration) || !on)
+                                    return;
+                                foreach (userdata.App app in _activeFastP2pApps)
+                                {
+                                    if (app != null && app.SrcPort > 0)
+                                    {
+                                        string key = (string.Equals(app.Protocol, "udp", StringComparison.OrdinalIgnoreCase) ? "udp" : "tcp") + ":" + app.SrcPort;
+                                        _tunnelConnectModes[key] = capturedMode;
+                                        ClearTunnelHintByKey(key);
+                                    }
+                                }
+                                RefreshTunnelStatuses();
+                            }));
+                        }
+                    }
+                    else if (_activeFastP2pApps != null && _activeFastP2pApps.Count > 0)
+                    {
+                        string progressHint = FastP2pSupport.ExtractProgressHint(e.Data);
+                        if (!string.IsNullOrEmpty(progressHint) &&
+                            !string.Equals(progressHint, _lastFastP2pProgressHint, StringComparison.Ordinal))
+                        {
+                            _lastFastP2pProgressHint = progressHint;
+                            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+                            {
+                                if (generation != Interlocked.Read(ref _processGeneration) || !on)
+                                    return;
+                                ShowConnectingTunnelsHint(progressHint);
+                            }));
+                        }
+                    }
                 }
                 else
                 {
                     Logger.AppendUiLine(e.Data);
                     if (e.Data.IndexOf("buildDirectTunnel ok.", StringComparison.Ordinal) >= 0)
                         _lastOpenP2pConnectMode = "direct";
-                    else if (e.Data.IndexOf("buildRelayTunnel", StringComparison.Ordinal) >= 0)
+                    else if (e.Data.IndexOf("buildRelayTunnel ", StringComparison.Ordinal) >= 0 &&
+                             e.Data.IndexOf(" use tunnel ", StringComparison.Ordinal) >= 0)
                         _lastOpenP2pConnectMode = "relay";
                     events = OpenP2pLogParser.ParseLine(e.Data);
                 }
@@ -457,14 +512,18 @@ namespace OPL_WpfApp
             _activeCoreIsFastP2p = false;
             _activeFastP2pApps = null;
             _lastOpenP2pConnectMode = null;
+            _fastP2pRelayObserved = false;
+            _lastFastP2pProgressHint = null;
             ResetFastP2pFailCapture();
 
             openbutton.Content = "启动";
             fstert.Fill = StatusIdleBrush;
             ServiceStatusText.Text = "服务未启动";
             state.Clear();
+            _tunnelConnectModes.Clear();
             on = false;
             ClearAllPersistentTunnelErrors();
+            ClearAllTunnelHints();
             ClearPersistentGlobalError();
             RefreshTunnelStatuses();
             UpdateTrayStatus();
@@ -744,11 +803,19 @@ namespace OPL_WpfApp
                         !on || fsterto)
                         return;
 
-                    NotifyBackupNodeHint("连接节点超时，可前往「设置」切换备用节点临时使用",
-                        "[提示] 连接当前节点超时，若持续无法连接，可前往「设置 -> 连接节点」切换备用节点临时使用。");
+                    string switchHint = GetSwitchNodeShortHint();
+                    NotifyBackupNodeHint($"连接节点超时，{switchHint}",
+                        $"[提示] 连接当前节点超时，若持续无法连接，{switchHint}。");
                 });
             }
             catch (TaskCanceledException) { }
+        }
+
+        private string GetSwitchNodeShortHint()
+        {
+            return !_activeCoreIsFastP2p && FastP2pSupport.IsSupportedPlatform
+                ? "可前往「设置 -> 连接节点」优先切换 FastP2P 节点（或备用节点）"
+                : "可前往「设置 -> 连接节点」切换备用节点临时使用";
         }
 
         private void NotifyBackupNodeHint(string bannerMessage, string logMessage)
@@ -1036,11 +1103,12 @@ namespace OPL_WpfApp
                         break;
 
                     case OpenP2pLogEventKind.ServiceOffline:
-                        Logger.Log("[提示] 与节点的连接已中断，请检查网络连接；如长时间无法恢复，可前往「设置 -> 连接节点」切换备用节点临时使用");
+                        string offlineHint = GetSwitchNodeShortHint();
+                        Logger.Log($"[提示] 与节点的连接已中断，请检查网络连接；如长时间无法恢复，{offlineHint}");
                         fstert.Fill = StatusConnectingBrush;
                         ServiceStatusText.Text = "连接已中断";
                         fsterto = false;
-                        ShowGlobalError("节点连接已中断，可前往「设置」切换备用节点临时使用");
+                        ShowGlobalError($"节点连接已中断，{offlineHint}");
                         UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
                         UpdateTrayStatus();
                         break;
@@ -1048,12 +1116,16 @@ namespace OPL_WpfApp
                     case OpenP2pLogEventKind.TunnelListeningStarted:
                         Logger.Log("[提示] 隧道本地端口为 " + ev.StateKey + " 连接成功");
                         state[ev.StateKey] = 2;
+                        if (!_activeCoreIsFastP2p && !string.IsNullOrEmpty(_lastOpenP2pConnectMode))
+                            _tunnelConnectModes[ev.StateKey] = _lastOpenP2pConnectMode;
                         ClearTunnelErrorByKey(ev.StateKey);
+                        ClearTunnelHintByKey(ev.StateKey);
                         ClearPersistentGlobalError();
                         UpdateTunnelStatus(ev.StateKey);
                         UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
                         UpdateTrayStatus();
-                        TelemetryService.Instance.MarkCurrentRunSucceeded(_lastOpenP2pConnectMode, isTunnelEvent: true);
+                        if (!_activeCoreIsFastP2p)
+                            TelemetryService.Instance.MarkCurrentRunSucceeded(_lastOpenP2pConnectMode, isTunnelEvent: true);
                         if (string.Equals(ev.Protocol, "tcp", StringComparison.OrdinalIgnoreCase))
                         {
                             StartTcpKeepAlive(ev.StateKey, ev.Port);
@@ -1068,6 +1140,7 @@ namespace OPL_WpfApp
                     case OpenP2pLogEventKind.TunnelListeningEnded:
                         Logger.Log("[错误] 隧道本地端口为 " + ev.StateKey + " 断开连接");
                         state[ev.StateKey] = 1;
+                        _tunnelConnectModes.Remove(ev.StateKey);
                         StopTcpKeepAlive(ev.StateKey);
                         UpdateTunnelStatus(ev.StateKey);
                         UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
@@ -1077,39 +1150,46 @@ namespace OPL_WpfApp
                         break;
 
                     case OpenP2pLogEventKind.LoginError:
-                        Logger.Log("[错误] 连接节点失败！请检查网络连接或防火墙权限，也可前往「设置 -> 连接节点」切换备用节点临时使用");
+                        string loginHint = GetSwitchNodeShortHint();
+                        Logger.Log($"[错误] 连接节点失败！请检查网络连接或防火墙权限，也可{loginHint}");
                         StopOpenP2pProcess(intentional: true);
-                        ShowGlobalError("连接节点失败，可前往「设置」切换备用节点临时使用");
-                        var backupNode = FindBackupOpenP2pNode();
-                        if (backupNode != null && !_isWindowClosing)
+                        ShowGlobalError($"连接节点失败，{loginHint}");
+                        var fallbackNode = FindPreferredFallbackNode();
+                        if (fallbackNode != null && !_isWindowClosing)
                         {
                             Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
                             {
                                 if (_isWindowClosing || on)
                                     return;
+                                bool isFpFallback = fallbackNode.UsesFastP2pCore;
+                                string content = isFpFallback
+                                    ? "连接当前节点失败，连接已停止。\r\n" +
+                                      "请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。\r\n\r\n" +
+                                      $"是否立即切换为「{fallbackNode.Name}」并重新启动？（推荐，直连成功率更高）\r\n" +
+                                      "• 若房主使用新版 OPL 且开启「双核兼容」，你单方切换即可直接连入；否则所有参与联机的成员必须使用同一个节点。"
+                                    : "连接当前节点失败，连接已停止。\r\n" +
+                                      "请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。\r\n\r\n" +
+                                      $"是否立即切换为备用节点「{fallbackNode.Name}」并重新启动？\r\n" +
+                                      "注意：切换至备用节点后，所有参与联机的成员必须使用同一个节点才能正常互通。";
                                 var dialog = new MessageBox
                                 {
                                     Owner = this,
                                     Title = "节点连接失败",
                                     Caption = "节点连接失败",
                                     MessageBoxButtons = MessageBoxButton.YesNo,
-                                    YesButtonText = "切换备用节点",
+                                    YesButtonText = isFpFallback ? "切换至 FastP2P" : "切换备用节点",
                                     NoButtonText = "取消",
                                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                                    Content =
-                                        "连接当前节点失败，连接已停止。\r\n" +
-                                        "请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。\r\n\r\n" +
-                                        $"是否立即切换为备用节点「{backupNode.Name}」并重新启动？\r\n" +
-                                        "注意：切换至备用节点后，所有参与联机的成员必须使用同一个节点才能正常互通。"
+                                    Content = content
                                 };
                                 if (dialog.ShowDialog() == MessageBoxResult.Yes)
-                                    _ = SwitchToNodeAndRestartAsync(backupNode, restartAfterSwitch: true);
+                                    _ = SwitchToNodeAndRestartAsync(fallbackNode, restartAfterSwitch: true);
                             }));
                         }
                         else
                         {
                             ShowAlertAsync(
-                                "连接 OpenP2P 节点失败，连接已停止。\r\n请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。\r\n也可以前往「设置 -> 连接节点」切换备用节点临时使用。",
+                                $"连接节点失败，连接已停止。\r\n请检查是否已连接网络，或确认程序拥有网络访问权限且未被安全软件拦截。\r\n也可以{loginHint}。",
                                 "节点连接失败",
                                 MessageBoxImage.Error);
                         }
@@ -1118,9 +1198,10 @@ namespace OPL_WpfApp
                     case OpenP2pLogEventKind.NodeConnectFailed:
                         if (!fsterto)
                         {
+                            string failHint = GetSwitchNodeShortHint();
                             NotifyBackupNodeHint(
-                                "连接节点失败，可前往「设置」切换备用节点临时使用",
-                                "[警告] 连接当前节点失败，正在重试；若持续无法连接，可前往「设置 -> 连接节点」切换备用节点临时使用。");
+                                $"连接节点失败，{failHint}",
+                                $"[警告] 连接当前节点失败，正在重试；若持续无法连接，{failHint}。");
                         }
                         break;
 
@@ -1129,8 +1210,9 @@ namespace OPL_WpfApp
                         break;
 
                     case OpenP2pLogEventKind.DnsError:
-                        Logger.Log("[错误] 节点域名 DNS 解析失败！请检查 DNS 或网络连接，也可前往「设置 -> 连接节点」切换备用节点临时使用");
-                        ShowGlobalError("DNS 解析失败，可前往「设置」切换备用节点临时使用");
+                        string dnsHint = GetSwitchNodeShortHint();
+                        Logger.Log($"[错误] 节点域名 DNS 解析失败！请检查 DNS 或网络连接，也可{dnsHint}");
+                        ShowGlobalError($"DNS 解析失败，{dnsHint}");
                         break;
 
                     case OpenP2pLogEventKind.PeerOfflineAutoReconnect:

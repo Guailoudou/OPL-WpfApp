@@ -30,6 +30,7 @@ namespace userdata
         public const string DefaultIngestKey = "";
 
         public const int MinValidRunSeconds = 10;
+        public const int MinValidFastP2pFailSeconds = 25;
         private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(2);
 
         private static readonly HttpClient Client = new HttpClient
@@ -222,15 +223,31 @@ namespace userdata
                 if (_runHasTunnels && !isTunnelEvent)
                     return;
 
-                if (!string.IsNullOrWhiteSpace(connectMode))
-                    _runConnectMode = connectMode.Trim().ToLowerInvariant();
+                string normalizedMode = string.IsNullOrWhiteSpace(connectMode)
+                    ? string.Empty
+                    : connectMode.Trim().ToLowerInvariant();
+                bool modeUpgraded = false;
+                if (!string.IsNullOrEmpty(normalizedMode))
+                {
+                    // 允许空值补齐，或将先到达的 direct（如中继传输层 QUIC connected）修正为 relay
+                    bool shouldSetMode = string.IsNullOrEmpty(_runConnectMode) ||
+                        (string.Equals(_runConnectMode, "direct", StringComparison.Ordinal) &&
+                         string.Equals(normalizedMode, "relay", StringComparison.Ordinal));
+                    if (shouldSetMode && !string.Equals(_runConnectMode, normalizedMode, StringComparison.Ordinal))
+                    {
+                        _runConnectMode = normalizedMode;
+                        modeUpgraded = true;
+                    }
+                }
                 else if (!_runHasTunnels && string.IsNullOrEmpty(_runConnectMode))
+                {
                     _runConnectMode = "host";
+                }
 
                 _runPeerOffline = false;
                 _runSucceeded = true;
 
-                if ((_runAttemptReported || _runMinDurationReached) && !_runSuccessReported)
+                if ((_runAttemptReported || _runMinDurationReached) && (!_runSuccessReported || modeUpgraded))
                 {
                     _runAttemptReported = true;
                     _runSuccessReported = true;
@@ -285,7 +302,7 @@ namespace userdata
                 var elapsed = _runTimer.Elapsed;
                 durationSeconds = (int)elapsed.TotalSeconds;
                 if (runId == null || _runCore != "fastp2p" || !_runHasTunnels || _runSucceeded ||
-                    _runPeerOffline || _runAttemptReported || elapsed.TotalSeconds <= MinValidRunSeconds)
+                    _runPeerOffline || _runAttemptReported || elapsed.TotalSeconds < MinValidFastP2pFailSeconds)
                     return false;
 
                 _runAttemptReported = true;

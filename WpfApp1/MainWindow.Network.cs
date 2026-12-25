@@ -400,6 +400,18 @@ namespace OPL_WpfApp
             return candidates.FirstOrDefault(n => !n.UsesLegacyCore) ?? candidates.FirstOrDefault();
         }
 
+        private OpenP2pNode FindPreferredFallbackNode()
+        {
+            var current = GetSelectedNode();
+            if (FastP2pSupport.IsSupportedPlatform && current?.UsesFastP2pCore != true)
+            {
+                var fastP2p = FindNodeById(FastP2pSupport.NodeId);
+                if (fastP2p != null)
+                    return fastP2p;
+            }
+            return FindBackupOpenP2pNode();
+        }
+
         private string GetExportableNodeTag()
         {
             var selected = GetSelectedNode();

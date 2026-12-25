@@ -407,12 +407,13 @@ namespace userdata
             }
             else if (string.Equals(eventType, "tunnel", StringComparison.OrdinalIgnoreCase))
             {
-                if (IsTunnelConnectedMessage(message, out string mode))
+                bool hasActiveApps = activeApps != null && activeApps.Count > 0;
+                if (IsTunnelConnectedMessage(message, hasActiveApps, out string mode))
                 {
                     isTunnelConnected = true;
                     connectMode = mode;
 
-                    if (activeApps != null)
+                    if (hasActiveApps)
                     {
                         foreach (App app in activeApps)
                         {
@@ -472,23 +473,25 @@ namespace userdata
             return events;
         }
 
-        private static bool IsTunnelConnectedMessage(string message, out string mode)
+        private static bool IsTunnelConnectedMessage(string message, bool hasActiveApps, out string mode)
         {
             mode = "direct";
-            if (string.IsNullOrWhiteSpace(message))
+            if (!hasActiveApps || string.IsNullOrWhiteSpace(message))
                 return false;
 
-            if (message.IndexOf("relay session paired", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (message.IndexOf("forward attached to relay", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("relay session paired", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("relay session already paired", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 mode = "relay";
                 return true;
             }
 
-            if (message.IndexOf("TCP tunnel connected", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            if (message.IndexOf("forward attached to tunnel", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                message.IndexOf("TCP tunnel connected", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 message.IndexOf("QUIC tunnel connected", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 message.IndexOf("UDP peer listener connected", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 message.IndexOf("TCP peer listener connected", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                message.IndexOf("UDP peer listener accepted connection", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 message.IndexOf("sidecar connected", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 mode = "direct";
@@ -502,6 +505,22 @@ namespace userdata
         {
             return !string.IsNullOrEmpty(rawLine) &&
                    rawLine.IndexOf("\"event\":\"heartbeat\"", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static string ExtractProgressHint(string rawLine)
+        {
+            if (string.IsNullOrWhiteSpace(rawLine))
+                return null;
+            if (rawLine.IndexOf("0-RTT preRelay activated", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rawLine.IndexOf("relay requested from the gateway", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "直连打洞受阻，正在尝试中继连接，请稍候…";
+            if (rawLine.IndexOf("punch scheduled", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rawLine.IndexOf("UDP punch", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rawLine.IndexOf("TCP punch", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "正在尝试 NAT 打洞，复杂网络约需 15–30 秒，请耐心等待";
+            if (rawLine.IndexOf("discovering NAT", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "正在探测网络与 NAT 类型…";
+            return null;
         }
 
         public static string ExtractFailureHint(string rawLine)
