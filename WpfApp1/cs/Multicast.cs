@@ -20,7 +20,9 @@ namespace userdata
         private const int BroadcastIntervalMs = 1500;
         private const int SlpProbeTimeoutMs = 2000;
         private const int SlpInitialDelayMs = 300;
-        private const int SlpRetryDelayMs = 1500;
+        private const int SlpMaxAttempts = 5;
+        private const int SlpRetryIntervalMs = 5000;
+        private const int SlpPlayerRefreshIntervalMs = 15000;
 
         private static readonly object Sync = new object();
         private static readonly Dictionary<int, BroadcastEntry> ActiveEntries = new Dictionary<int, BroadcastEntry>();
@@ -34,7 +36,11 @@ namespace userdata
         private sealed class BroadcastEntry
         {
             public int Port { get; set; }
+            public string TunnelName { get; set; }
             public string Motd { get; set; }
+            public bool SlpVerified { get; set; }
+            public DateTime LastRefreshUtc { get; set; }
+            public bool RefreshInFlight { get; set; }
         }
 
         public Multicast()
@@ -50,8 +56,8 @@ namespace userdata
         }
 
         /// <summary>
-        /// 异步探测已连接的 TCP 隧道是否为 Minecraft Java 服务端（SLP 协议），
-        /// 命中或符合 MC 兜底规则时自动加入虚拟局域网多播列表；支持多条 MC 隧道并存。
+        /// 异步探测已连接的 TCP 隧道是否为 Minecraft Java 服务端（SLP 协议，最多尝试 5 次，每次间隔 5 秒），
+        /// 识别成功后展示版本与在线人数并加入虚拟局域网多播列表；支持多条 MC 隧道并存。
         /// </summary>
         public static async Task RegisterTcpTunnelAsync(int srcPort, string tunnelName, int dstPort)
         {
@@ -72,31 +78,38 @@ namespace userdata
             }
 
             CancellationToken ct = probeCts.Token;
+            bool fallbackAdded = false;
+            bool isFallbackCandidate = IsLikelyMinecraftFallback(tunnelName, dstPort);
+
             try
             {
                 await Task.Delay(SlpInitialDelayMs, ct).ConfigureAwait(false);
-                SlpProbeResult probe = await ProbeMinecraftSlpAsync(srcPort, SlpProbeTimeoutMs, ct).ConfigureAwait(false);
 
-                // 隧道刚建立时偶发首包尚未就绪，轻量重试一次
-                if (!probe.IsMinecraft && !ct.IsCancellationRequested)
+                for (int attempt = 1; attempt <= SlpMaxAttempts && !ct.IsCancellationRequested; attempt++)
                 {
-                    await Task.Delay(SlpRetryDelayMs, ct).ConfigureAwait(false);
-                    probe = await ProbeMinecraftSlpAsync(srcPort, SlpProbeTimeoutMs, ct).ConfigureAwait(false);
+                    SlpProbeResult probe = await ProbeMinecraftSlpAsync(srcPort, SlpProbeTimeoutMs, ct).ConfigureAwait(false);
+                    if (ct.IsCancellationRequested)
+                        return;
+
+                    if (probe.IsMinecraft)
+                    {
+                        string motd = BuildMotd(tunnelName, probe.VersionName, probe.PlayersOnline, probe.PlayersMax);
+                        string reason = BuildSlpLogReason(probe);
+                        AddOrUpdateEntry(generation, srcPort, tunnelName, motd, slpVerified: true, reason: reason);
+                        return;
+                    }
+
+                    // 符合 MC 端口/名称兜底条件时，首次未命中即先开启基础广播，同时继续后续 SLP 探测以补全版本与在线人数
+                    if (!fallbackAdded && isFallbackCandidate)
+                    {
+                        fallbackAdded = true;
+                        string fallbackMotd = BuildMotd(tunnelName, null, null, null);
+                        AddOrUpdateEntry(generation, srcPort, tunnelName, fallbackMotd, slpVerified: false, reason: "按端口/名称兜底识别为 MC");
+                    }
+
+                    if (attempt < SlpMaxAttempts)
+                        await Task.Delay(SlpRetryIntervalMs, ct).ConfigureAwait(false);
                 }
-
-                if (ct.IsCancellationRequested)
-                    return;
-
-                bool fallback = !probe.IsMinecraft && IsLikelyMinecraftFallback(tunnelName, dstPort);
-                if (!probe.IsMinecraft && !fallback)
-                    return;
-
-                string motd = BuildMotd(tunnelName, probe.VersionName);
-                string reason = probe.IsMinecraft
-                    ? (string.IsNullOrEmpty(probe.VersionName) ? "SLP 识别为 MC" : $"SLP 识别为 MC {probe.VersionName}")
-                    : "按端口/名称兜底识别为 MC";
-
-                AddOrUpdateEntry(generation, srcPort, motd, reason);
             }
             catch (OperationCanceledException)
             {
@@ -196,17 +209,27 @@ namespace userdata
                 Logger.Log("[提示]关闭虚拟局域网发现");
         }
 
-        private static void AddOrUpdateEntry(long expectedGeneration, int port, string motd, string reason)
+        private static void AddOrUpdateEntry(long expectedGeneration, int port, string tunnelName, string motd, bool slpVerified, string reason)
         {
             bool startLoop = false;
             CancellationToken loopToken = CancellationToken.None;
+            long currentGen;
 
             lock (Sync)
             {
                 if (_sessionGeneration != expectedGeneration)
                     return;
 
-                ActiveEntries[port] = new BroadcastEntry { Port = port, Motd = motd };
+                currentGen = _sessionGeneration;
+                ActiveEntries[port] = new BroadcastEntry
+                {
+                    Port = port,
+                    TunnelName = tunnelName,
+                    Motd = motd,
+                    SlpVerified = slpVerified,
+                    LastRefreshUtc = DateTime.UtcNow,
+                    RefreshInFlight = false
+                };
 
                 if (_loopCts == null || _loopTask == null || _loopTask.IsCompleted)
                 {
@@ -220,7 +243,7 @@ namespace userdata
 
             if (startLoop)
             {
-                Task task = Task.Run(() => BroadcastLoopAsync(loopToken));
+                Task task = Task.Run(() => BroadcastLoopAsync(currentGen, loopToken));
                 lock (Sync)
                 {
                     _loopTask = task;
@@ -228,7 +251,7 @@ namespace userdata
             }
         }
 
-        private static async Task BroadcastLoopAsync(CancellationToken ct)
+        private static async Task BroadcastLoopAsync(long generation, CancellationToken ct)
         {
             try
             {
@@ -241,11 +264,31 @@ namespace userdata
                     while (!ct.IsCancellationRequested)
                     {
                         BroadcastEntry[] snapshot;
+                        List<BroadcastEntry> toRefresh = null;
+                        DateTime now = DateTime.UtcNow;
+
                         lock (Sync)
                         {
                             if (ActiveEntries.Count == 0)
                                 break;
                             snapshot = ActiveEntries.Values.ToArray();
+                            foreach (BroadcastEntry entry in snapshot)
+                            {
+                                if (entry.SlpVerified && !entry.RefreshInFlight &&
+                                    (now - entry.LastRefreshUtc).TotalMilliseconds >= SlpPlayerRefreshIntervalMs)
+                                {
+                                    entry.RefreshInFlight = true;
+                                    if (toRefresh == null)
+                                        toRefresh = new List<BroadcastEntry>();
+                                    toRefresh.Add(entry);
+                                }
+                            }
+                        }
+
+                        if (toRefresh != null)
+                        {
+                            foreach (BroadcastEntry entry in toRefresh)
+                                _ = RefreshEntryStatusAsync(generation, entry.Port, entry.TunnelName, ct);
                         }
 
                         foreach (BroadcastEntry entry in snapshot)
@@ -275,6 +318,35 @@ namespace userdata
             }
         }
 
+        private static async Task RefreshEntryStatusAsync(long expectedGeneration, int port, string tunnelName, CancellationToken ct)
+        {
+            try
+            {
+                SlpProbeResult probe = await ProbeMinecraftSlpAsync(port, SlpProbeTimeoutMs, ct).ConfigureAwait(false);
+                lock (Sync)
+                {
+                    if (_sessionGeneration != expectedGeneration || !ActiveEntries.TryGetValue(port, out BroadcastEntry entry))
+                        return;
+
+                    entry.LastRefreshUtc = DateTime.UtcNow;
+                    entry.RefreshInFlight = false;
+                    if (probe.IsMinecraft)
+                        entry.Motd = BuildMotd(tunnelName, probe.VersionName, probe.PlayersOnline, probe.PlayersMax);
+                }
+            }
+            catch
+            {
+                lock (Sync)
+                {
+                    if (_sessionGeneration == expectedGeneration && ActiveEntries.TryGetValue(port, out BroadcastEntry entry))
+                    {
+                        entry.LastRefreshUtc = DateTime.UtcNow;
+                        entry.RefreshInFlight = false;
+                    }
+                }
+            }
+        }
+
         internal static bool IsLikelyMinecraftFallback(string tunnelName, int dstPort)
         {
             if (dstPort == 25565)
@@ -292,13 +364,41 @@ namespace userdata
             return McKeywordRegex.IsMatch(tunnelName);
         }
 
-        private static string BuildMotd(string tunnelName, string mcVersion)
+        private static string BuildSlpLogReason(SlpProbeResult probe)
+        {
+            var sb = new StringBuilder("SLP 识别为 MC");
+            if (!string.IsNullOrEmpty(probe.VersionName))
+                sb.Append(' ').Append(probe.VersionName);
+            if (probe.PlayersOnline.HasValue)
+            {
+                sb.Append("，在线 ");
+                if (probe.PlayersMax.HasValue && probe.PlayersMax.Value > 0)
+                    sb.Append(probe.PlayersOnline.Value).Append('/').Append(probe.PlayersMax.Value);
+                else
+                    sb.Append(probe.PlayersOnline.Value).Append(" 人");
+            }
+            return sb.ToString();
+        }
+
+        internal static string BuildMotd(string tunnelName, string mcVersion, int? playersOnline, int? playersMax)
         {
             string safeName = SanitizeMotdPart(tunnelName);
             if (string.IsNullOrEmpty(safeName))
                 safeName = "远程世界";
 
             string safeVersion = SanitizeMotdPart(mcVersion);
+            string playerPart = null;
+            if (playersOnline.HasValue && playersOnline.Value >= 0)
+            {
+                playerPart = playersMax.HasValue && playersMax.Value > 0
+                    ? $"§a[{playersOnline.Value}/{playersMax.Value}]"
+                    : $"§a[{playersOnline.Value}人在线]";
+            }
+
+            if (!string.IsNullOrEmpty(safeVersion) && !string.IsNullOrEmpty(playerPart))
+                return $"§2§l[OPL]§b{safeName} §7({safeVersion}) {playerPart}";
+            if (!string.IsNullOrEmpty(playerPart))
+                return $"§2§l[OPL]§b{safeName} {playerPart}";
             if (!string.IsNullOrEmpty(safeVersion))
                 return $"§2§l[OPL]§b{safeName} §7({safeVersion})";
 
@@ -324,11 +424,15 @@ namespace userdata
         {
             public bool IsMinecraft { get; }
             public string VersionName { get; }
+            public int? PlayersOnline { get; }
+            public int? PlayersMax { get; }
 
-            public SlpProbeResult(bool isMinecraft, string versionName)
+            public SlpProbeResult(bool isMinecraft, string versionName, int? playersOnline, int? playersMax)
             {
                 IsMinecraft = isMinecraft;
                 VersionName = versionName;
+                PlayersOnline = playersOnline;
+                PlayersMax = playersMax;
             }
         }
 
@@ -382,13 +486,29 @@ namespace userdata
                             return default;
 
                         string versionName = obj["version"]?["name"]?.Value<string>();
-                        return new SlpProbeResult(true, versionName);
+                        int? playersOnline = TryReadNullableInt(obj["players"]?["online"]);
+                        int? playersMax = TryReadNullableInt(obj["players"]?["max"]);
+                        return new SlpProbeResult(true, versionName, playersOnline, playersMax);
                     }
                     catch
                     {
                         return default;
                     }
                 }
+            }
+        }
+
+        private static int? TryReadNullableInt(JToken token)
+        {
+            if (token == null || token.Type == JTokenType.Null)
+                return null;
+            try
+            {
+                return token.Value<int>();
+            }
+            catch
+            {
+                return null;
             }
         }
 
