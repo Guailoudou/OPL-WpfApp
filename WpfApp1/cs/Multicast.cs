@@ -40,6 +40,23 @@ namespace userdata
             public int? PlayersMax { get; set; }
         }
 
+        public sealed class ServerStatusResult
+        {
+            public string Host { get; set; }
+            public int Port { get; set; }
+            public bool TcpReachable { get; set; }
+            public int LatencyMs { get; set; }
+            public bool IsMinecraft { get; set; }
+            public string VersionName { get; set; }
+            public int? ProtocolVersion { get; set; }
+            public int? PlayersOnline { get; set; }
+            public int? PlayersMax { get; set; }
+            public List<string> SamplePlayers { get; set; }
+            public string MotdText { get; set; }
+            public string FaviconBase64 { get; set; }
+            public string ErrorMessage { get; set; }
+        }
+
         public static event Action<int, McServerInfo> McStatusChanged;
 
         private sealed class BroadcastEntry
@@ -529,6 +546,192 @@ namespace userdata
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// 探测指定主机与端口的服务器状态（先测 TCP 连通与延迟，再尝试 Minecraft Java SLP 解析版本、人数、MOTD 与图标）。
+        /// </summary>
+        public static async Task<ServerStatusResult> ProbeServerStatusAsync(string host, int port, int timeoutMs = 4500, CancellationToken ct = default)
+        {
+            var result = new ServerStatusResult
+            {
+                Host = (host ?? string.Empty).Trim(),
+                Port = port
+            };
+
+            if (string.IsNullOrWhiteSpace(result.Host) || port < 1 || port > 65535)
+            {
+                result.ErrorMessage = "请输入有效的服务器地址和端口（1-65535）。";
+                return result;
+            }
+
+            using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                linkedCts.CancelAfter(timeoutMs);
+                CancellationToken token = linkedCts.Token;
+
+                IPAddress targetIp;
+                try
+                {
+                    if (!IPAddress.TryParse(result.Host, out targetIp))
+                    {
+                        IPAddress[] addrs = await Dns.GetHostAddressesAsync(result.Host).ConfigureAwait(false);
+                        targetIp = addrs.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork)
+                            ?? addrs.FirstOrDefault();
+                    }
+                    if (targetIp == null)
+                    {
+                        result.ErrorMessage = "无法解析该域名，请检查拼写或网络连接。";
+                        return result;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    result.ErrorMessage = "域名解析失败：" + ex.Message;
+                    return result;
+                }
+
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                using (var tcp = new TcpClient(targetIp.AddressFamily))
+                using (token.Register(() => { try { tcp.Close(); } catch { } }))
+                {
+                    try
+                    {
+                        await tcp.ConnectAsync(targetIp, port).ConfigureAwait(false);
+                        sw.Stop();
+                        result.TcpReachable = true;
+                        result.LatencyMs = (int)Math.Max(1, sw.ElapsedMilliseconds);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        result.ErrorMessage = "连接超时，服务器未响应或端口未开放。";
+                        return result;
+                    }
+                    catch (SocketException sex)
+                    {
+                        result.ErrorMessage = sex.SocketErrorCode == SocketError.ConnectionRefused
+                            ? "连接被目标主机拒绝（端口未监听或服务未启动）。"
+                            : $"连接失败：{sex.Message}";
+                        return result;
+                    }
+                    catch (Exception ex)
+                    {
+                        result.ErrorMessage = token.IsCancellationRequested
+                            ? "连接超时，服务器未响应或端口未开放。"
+                            : "连接失败：" + ex.Message;
+                        return result;
+                    }
+
+                    // TCP 已连通，尝试 MC Java SLP 握手（使用真实域名，兼容代理/群组服）
+                    try
+                    {
+                        NetworkStream stream = tcp.GetStream();
+                        byte[] handshake = BuildSlpHandshakePacket(result.Host, (ushort)port);
+                        byte[] payload = new byte[handshake.Length + 2];
+                        Buffer.BlockCopy(handshake, 0, payload, 0, handshake.Length);
+                        payload[handshake.Length] = 0x01;
+                        payload[handshake.Length + 1] = 0x00;
+
+                        await stream.WriteAsync(payload, 0, payload.Length, token).ConfigureAwait(false);
+                        await stream.FlushAsync(token).ConfigureAwait(false);
+
+                        int packetLen = await ReadVarIntAsync(stream, token).ConfigureAwait(false);
+                        if (packetLen <= 0 || packetLen > 1024 * 1024)
+                            return result;
+
+                        int packetId = await ReadVarIntAsync(stream, token).ConfigureAwait(false);
+                        if (packetId != 0x00)
+                            return result;
+
+                        int jsonLen = await ReadVarIntAsync(stream, token).ConfigureAwait(false);
+                        if (jsonLen <= 0 || jsonLen > 512 * 1024)
+                            return result;
+
+                        byte[] jsonBytes = await ReadExactAsync(stream, jsonLen, token).ConfigureAwait(false);
+                        if (jsonBytes == null)
+                            return result;
+
+                        string json = Encoding.UTF8.GetString(jsonBytes);
+                        JObject obj = JObject.Parse(json);
+                        bool looksLikeMc = obj["version"] != null || obj["players"] != null || obj["description"] != null;
+                        if (!looksLikeMc)
+                            return result;
+
+                        result.IsMinecraft = true;
+                        result.VersionName = StripMcFormatting(obj["version"]?["name"]?.Value<string>());
+                        result.ProtocolVersion = TryReadNullableInt(obj["version"]?["protocol"]);
+                        result.PlayersOnline = TryReadNullableInt(obj["players"]?["online"]);
+                        result.PlayersMax = TryReadNullableInt(obj["players"]?["max"]);
+                        result.MotdText = StripMcFormatting(ExtractMcDescription(obj["description"]));
+
+                        string favicon = obj["favicon"]?.Value<string>();
+                        if (!string.IsNullOrWhiteSpace(favicon))
+                        {
+                            int comma = favicon.IndexOf(',');
+                            result.FaviconBase64 = comma >= 0 ? favicon.Substring(comma + 1) : favicon;
+                        }
+
+                        if (obj["players"]?["sample"] is JArray sampleArr && sampleArr.Count > 0)
+                        {
+                            var names = new List<string>();
+                            foreach (JToken item in sampleArr)
+                            {
+                                string pName = StripMcFormatting(item?["name"]?.Value<string>());
+                                if (!string.IsNullOrWhiteSpace(pName))
+                                    names.Add(pName);
+                            }
+                            if (names.Count > 0)
+                                result.SamplePlayers = names;
+                        }
+                    }
+                    catch
+                    {
+                        // TCP 已连通但非 MC Java SLP 或服务端关闭连接，保留 TcpReachable = true
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        private static string ExtractMcDescription(JToken token)
+        {
+            if (token == null || token.Type == JTokenType.Null)
+                return string.Empty;
+
+            if (token.Type == JTokenType.String)
+                return token.Value<string>() ?? string.Empty;
+
+            var sb = new StringBuilder();
+            if (token is JObject obj)
+            {
+                string text = obj["text"]?.Value<string>();
+                if (!string.IsNullOrEmpty(text))
+                    sb.Append(text);
+
+                if (obj["extra"] is JArray extra)
+                {
+                    foreach (JToken child in extra)
+                        sb.Append(ExtractMcDescription(child));
+                }
+            }
+            else if (token is JArray arr)
+            {
+                foreach (JToken child in arr)
+                    sb.Append(ExtractMcDescription(child));
+            }
+            return sb.ToString();
+        }
+
+        private static string StripMcFormatting(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return string.Empty;
+
+            string cleaned = Regex.Replace(text, @"§.", string.Empty);
+            cleaned = cleaned.Replace("\r\n", "\n").Replace("\r", "\n");
+            var lines = cleaned.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0);
+            return string.Join("\n", lines);
         }
 
         private static int? TryReadNullableInt(JToken token)

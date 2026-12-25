@@ -1088,7 +1088,6 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
@@ -1153,7 +1152,7 @@
                     </Border>
 
                     <!-- Release Notes & Maintenance Strip -->
-                    <Grid Grid.Row="1" Margin="0,0,0,14">
+                    <Grid Grid.Row="1" Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
@@ -1178,125 +1177,237 @@
                         </Button>
                     </Grid>
 
-                    <!-- Redesigned Credits & Sponsors Card -->
-                    <Border Grid.Row="2" Style="{StaticResource SurfaceCardStyle}" Padding="18,16">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-
-                            <!-- Header -->
-                            <Grid Grid.Row="0" Margin="0,0,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Heart_20_Regular}" FontSize="16" Margin="0,0,8,0"
-                                                 Foreground="#FFEF4444" VerticalAlignment="Center"/>
-                                    <TextBlock Text="鸣谢与赞助" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center"/>
-                                    <Border x:Name="SponsorCountBadge" Visibility="Collapsed"
-                                            Style="{StaticResource BadgePillStyle}" Margin="10,0,0,0" Padding="8,2">
-                                        <TextBlock x:Name="SponsorCountText" Text="" FontSize="11.5"
-                                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
-                                    </Border>
-                                </StackPanel>
-
-                                <Button Grid.Column="1" x:Name="RefreshSponsorsButton" Click="RefreshSponsors_Click"
-                                        Height="30" Padding="10,0" Margin="0,0,8,0"
-                                        Style="{StaticResource SubtleIconButtonStyle}" ToolTip="刷新赞助名单">
-                                    <StackPanel Orientation="Horizontal">
-                                        <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.ArrowSync_16_Regular}" FontSize="13.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="刷新" FontSize="12.5" VerticalAlignment="Center"/>
+                    <!-- Tabbed Card: 鸣谢与赞助 / 工具箱 -->
+                    <Border Grid.Row="2" Style="{StaticResource SurfaceCardStyle}" Padding="18,14">
+                        <TabControl x:Name="AboutSubTabControl" Background="Transparent" BorderThickness="0">
+                            <!-- Sub-Tab 1: 鸣谢与赞助 -->
+                            <TabItem>
+                                <TabItem.Header>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0">
+                                        <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Heart_16_Regular}" FontSize="14" Margin="0,0,6,0"
+                                                     Foreground="#FFEF4444" VerticalAlignment="Center"/>
+                                        <TextBlock Text="鸣谢与赞助" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                </Button>
+                                </TabItem.Header>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
 
-                                <Button Grid.Column="2" Click="OpenAfdian_Click" Height="30" Padding="12,0"
-                                        Style="{StaticResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"
-                                        ToolTip="前往爱发电支持作者持续维护与节点运营">
-                                    <StackPanel Orientation="Horizontal">
-                                        <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Sparkle_16_Regular}" FontSize="13.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="爱发电支持" FontSize="12.5" VerticalAlignment="Center"/>
+                                    <!-- Header -->
+                                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="支持者名单" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center"/>
+                                            <Border x:Name="SponsorCountBadge" Visibility="Collapsed"
+                                                    Style="{StaticResource BadgePillStyle}" Margin="10,0,0,0" Padding="8,2">
+                                                <TextBlock x:Name="SponsorCountText" Text="" FontSize="11.5"
+                                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <Button Grid.Column="1" x:Name="RefreshSponsorsButton" Click="RefreshSponsors_Click"
+                                                Height="30" Padding="10,0" Margin="0,0,8,0"
+                                                Style="{StaticResource SubtleIconButtonStyle}" ToolTip="刷新赞助名单">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.ArrowSync_16_Regular}" FontSize="13.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="刷新" FontSize="12.5" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+
+                                        <Button Grid.Column="2" Click="OpenAfdian_Click" Height="30" Padding="12,0"
+                                                Style="{StaticResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}"
+                                                ToolTip="前往爱发电支持作者持续维护与节点运营">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Sparkle_16_Regular}" FontSize="13.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="爱发电支持" FontSize="12.5" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+
+                                    <!-- Sponsors Grid -->
+                                    <Grid Grid.Row="1">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsControl x:Name="SponsorsItemsControl">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel Orientation="Horizontal"/>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border CornerRadius="8" Padding="11,7" Margin="0,0,8,8"
+                                                                Background="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}"
+                                                                BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"
+                                                                BorderThickness="1" SnapsToDevicePixels="True">
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Medium"
+                                                                           VerticalAlignment="Center"
+                                                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"/>
+                                                                <TextBlock Visibility="{Binding AmountVisibility}"
+                                                                           Text="{Binding DisplayAmount}"
+                                                                           FontFamily="{StaticResource AppMonoFontFamily}" FontSize="12" FontWeight="SemiBold"
+                                                                           Margin="7,0,0,0" VerticalAlignment="Center"
+                                                                           Foreground="{Binding AmountForeground}"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+
+                                        <StackPanel x:Name="SponsorsStatusPanel" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                    Visibility="Visible">
+                                            <TextBlock x:Name="SponsorsStatusText" Text="正在获取赞助名单…"
+                                                       Style="{StaticResource CaptionStyle}" TextAlignment="Center"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border Grid.Row="2" Style="{StaticResource DividerStyle}" Margin="0,8,0,10"/>
+
+                                    <!-- Open-Source Attribution Footer -->
+                                    <Grid Grid.Row="3">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="开源致谢" FontSize="12" FontWeight="Medium" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                                            <Button Click="OpenCreditLink_Click" Tag="https://github.com/openp2p-cn/openp2p"
+                                                    Padding="8,3" Margin="0,0,6,0" Style="{StaticResource SubtleIconButtonStyle}"
+                                                    ToolTip="打开 OpenP2P 项目主页">
+                                                <TextBlock Text="OpenP2P" FontSize="12"
+                                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
+                                            </Button>
+                                            <Button Click="OpenCreditLink_Click" Tag="https://github.com/EasyTier/EasyTier"
+                                                    Padding="8,3" Margin="0,0,6,0" Style="{StaticResource SubtleIconButtonStyle}"
+                                                    ToolTip="打开 EasyTier 项目主页">
+                                                <TextBlock Text="EasyTier" FontSize="12"
+                                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
+                                            </Button>
+                                            <Button Click="OpenCreditLink_Click" Tag="https://github.com/iNKORE-Studios/UI.WPF.Modern"
+                                                    Padding="8,3" Style="{StaticResource SubtleIconButtonStyle}"
+                                                    ToolTip="打开 iNKORE.UI.WPF.Modern 项目主页">
+                                                <TextBlock Text="iNKORE.UI.WPF.Modern" FontSize="12"
+                                                           Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
+                                            </Button>
+                                        </WrapPanel>
+                                        <TextBlock Grid.Column="1" Text="感谢每一位支持者 · 名单联网更新"
+                                                   Style="{StaticResource CaptionStyle}" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Grid>
+                            </TabItem>
+
+                            <!-- Sub-Tab 2: 工具箱 -->
+                            <TabItem>
+                                <TabItem.Header>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0">
+                                        <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Wrench_16_Regular}" FontSize="14" Margin="0,0,6,0"
+                                                     Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"
+                                                     VerticalAlignment="Center"/>
+                                        <TextBlock Text="工具箱" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                </Button>
-                            </Grid>
+                                </TabItem.Header>
+                                <ScrollViewer Margin="0,12,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel>
+                                        <!-- Server Status Query Tool -->
+                                        <TextBlock Text="服务器状态查询" Style="{StaticResource SectionTitleStyle}"/>
+                                        <TextBlock Text="输入服务器 IP 或域名与端口，测试 TCP 连通性、延迟，并自动识别 Minecraft Java 服务端版本、在线人数与简介（支持直接粘贴 地址:端口）"
+                                                   Style="{StaticResource CaptionStyle}" Margin="0,3,0,12" TextWrapping="Wrap"/>
 
-                            <!-- Sponsors Grid -->
-                            <Grid Grid.Row="1">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                    <ItemsControl x:Name="SponsorsItemsControl">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel Orientation="Horizontal"/>
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border CornerRadius="8" Padding="11,7" Margin="0,0,8,8"
-                                                        Background="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}"
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="100"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBox Grid.Column="0" x:Name="ToolboxServerHostInput"
+                                                     ui:ControlHelper.PlaceholderText="例如 127.0.0.1 或 mc.hypixel.net"
+                                                     FontFamily="{StaticResource AppMonoFontFamily}"
+                                                     VerticalContentAlignment="Center" Margin="0,0,8,0"
+                                                     KeyDown="ToolboxServerInput_KeyDown"/>
+
+                                            <TextBox Grid.Column="1" x:Name="ToolboxServerPortInput"
+                                                     Text="25565"
+                                                     ui:ControlHelper.PlaceholderText="端口"
+                                                     FontFamily="{StaticResource AppMonoFontFamily}"
+                                                     HorizontalContentAlignment="Center"
+                                                     VerticalContentAlignment="Center" Margin="0,0,8,0"
+                                                     KeyDown="ToolboxServerInput_KeyDown"/>
+
+                                            <Button Grid.Column="2" x:Name="ToolboxQueryServerButton"
+                                                    Click="ToolboxQueryServer_Click" Height="34" Padding="16,0"
+                                                    Style="{StaticResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Search_16_Regular}" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="ToolboxQueryServerButtonText" Text="查询状态" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
+
+                                        <!-- Result Area -->
+                                        <Border x:Name="ToolboxServerResultBorder" Visibility="Collapsed"
+                                                CornerRadius="8" Padding="14,12"
+                                                Background="{DynamicResource {x:Static ui:ThemeKeys.SubtleFillColorSecondaryBrushKey}}"
+                                                BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"
+                                                BorderThickness="1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <Border x:Name="ToolboxServerIconFrame" Visibility="Collapsed"
+                                                        Width="52" Height="52" CornerRadius="8" Margin="0,0,14,0"
+                                                        VerticalAlignment="Top" ClipToBounds="True"
+                                                        Background="{DynamicResource {x:Static ui:ThemeKeys.ControlAltFillColorSecondaryBrushKey}}"
                                                         BorderBrush="{DynamicResource {x:Static ui:ThemeKeys.CardStrokeColorDefaultBrushKey}}"
-                                                        BorderThickness="1" SnapsToDevicePixels="True">
-                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Medium"
+                                                        BorderThickness="1">
+                                                    <Image x:Name="ToolboxServerIconImage" Stretch="UniformToFill"
+                                                           RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                                </Border>
+
+                                                <StackPanel Grid.Column="1">
+                                                    <WrapPanel VerticalAlignment="Center">
+                                                        <Border x:Name="ToolboxStatusBadge" CornerRadius="6" Padding="8,2" Margin="0,0,8,0">
+                                                            <TextBlock x:Name="ToolboxStatusBadgeText" FontSize="11.5" FontWeight="SemiBold"/>
+                                                        </Border>
+                                                        <TextBlock x:Name="ToolboxServerTitleText" FontSize="14" FontWeight="SemiBold"
                                                                    VerticalAlignment="Center"
                                                                    Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"/>
-                                                        <TextBlock Visibility="{Binding AmountVisibility}"
-                                                                   Text="{Binding DisplayAmount}"
-                                                                   FontFamily="{StaticResource AppMonoFontFamily}" FontSize="12" FontWeight="SemiBold"
-                                                                   Margin="7,0,0,0" VerticalAlignment="Center"
-                                                                   Foreground="{Binding AmountForeground}"/>
-                                                    </StackPanel>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                                        <TextBlock x:Name="ToolboxServerLatencyText" FontSize="12" Margin="10,0,0,0"
+                                                                   FontFamily="{StaticResource AppMonoFontFamily}" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                                                    </WrapPanel>
+
+                                                    <TextBlock x:Name="ToolboxServerMetaText" Visibility="Collapsed"
+                                                               Margin="0,8,0,0" FontSize="12.5" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorPrimaryBrushKey}}"/>
+
+                                                    <TextBlock x:Name="ToolboxServerMotdText" Visibility="Collapsed"
+                                                               Margin="0,6,0,0" FontSize="12.5" TextWrapping="Wrap" LineHeight="19"
+                                                               FontFamily="{StaticResource AppMonoFontFamily}"
+                                                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+
+                                                    <TextBlock x:Name="ToolboxServerPlayersText" Visibility="Collapsed"
+                                                               Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorTertiaryBrushKey}}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
                                 </ScrollViewer>
-
-                                <StackPanel x:Name="SponsorsStatusPanel" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                            Visibility="Visible">
-                                    <TextBlock x:Name="SponsorsStatusText" Text="正在获取赞助名单…"
-                                               Style="{StaticResource CaptionStyle}" TextAlignment="Center"/>
-                                </StackPanel>
-                            </Grid>
-
-                            <Border Grid.Row="2" Style="{StaticResource DividerStyle}" Margin="0,8,0,10"/>
-
-                            <!-- Open-Source Attribution Footer -->
-                            <Grid Grid.Row="3">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="开源致谢" FontSize="12" FontWeight="Medium" Margin="0,0,8,0" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
-                                    <Button Click="OpenCreditLink_Click" Tag="https://github.com/openp2p-cn/openp2p"
-                                            Padding="8,3" Margin="0,0,6,0" Style="{StaticResource SubtleIconButtonStyle}"
-                                            ToolTip="打开 OpenP2P 项目主页">
-                                        <TextBlock Text="OpenP2P" FontSize="12"
-                                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
-                                    </Button>
-                                    <Button Click="OpenCreditLink_Click" Tag="https://github.com/EasyTier/EasyTier"
-                                            Padding="8,3" Margin="0,0,6,0" Style="{StaticResource SubtleIconButtonStyle}"
-                                            ToolTip="打开 EasyTier 项目主页">
-                                        <TextBlock Text="EasyTier" FontSize="12"
-                                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
-                                    </Button>
-                                    <Button Click="OpenCreditLink_Click" Tag="https://github.com/iNKORE-Studios/UI.WPF.Modern"
-                                            Padding="8,3" Style="{StaticResource SubtleIconButtonStyle}"
-                                            ToolTip="打开 iNKORE.UI.WPF.Modern 项目主页">
-                                        <TextBlock Text="iNKORE.UI.WPF.Modern" FontSize="12"
-                                                   Foreground="{DynamicResource {x:Static ui:ThemeKeys.AccentTextFillColorPrimaryBrushKey}}"/>
-                                    </Button>
-                                </WrapPanel>
-                                <TextBlock Grid.Column="1" Text="感谢每一位支持者 · 名单联网更新"
-                                           Style="{StaticResource CaptionStyle}" VerticalAlignment="Center"/>
-                            </Grid>
-                        </Grid>
+                            </TabItem>
+                        </TabControl>
                     </Border>
                 </Grid>
             </TabItem>

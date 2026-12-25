@@ -9,7 +9,9 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using iNKORE.UI.WPF.Modern.Controls;
 using OPL_WpfApp.Utils;
 using OPL_WpfApp.cs;
@@ -175,6 +177,223 @@ namespace OPL_WpfApp
                 Owner = this
             };
             dialog.ShowDialog();
+        }
+
+        private bool _toolboxQuerying;
+
+        private async void ToolboxQueryServer_Click(object sender, RoutedEventArgs e)
+        {
+            await QueryToolboxServerStatusAsync();
+        }
+
+        private async void ToolboxServerInput_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await QueryToolboxServerStatusAsync();
+            }
+        }
+
+        private async Task QueryToolboxServerStatusAsync()
+        {
+            if (_toolboxQuerying)
+                return;
+
+            string rawHost = (ToolboxServerHostInput?.Text ?? string.Empty).Trim();
+            string rawPort = (ToolboxServerPortInput?.Text ?? string.Empty).Trim();
+
+            if (string.IsNullOrWhiteSpace(rawHost))
+            {
+                ShowToolboxStatusError("请输入服务器 IP 或域名");
+                return;
+            }
+
+            // 支持直接在地址框输入 host:port（不含 IPv6 多冒号或处理 [ipv6]:port）
+            if (rawHost.StartsWith("[", StringComparison.Ordinal))
+            {
+                int closeIdx = rawHost.IndexOf(']');
+                if (closeIdx > 1)
+                {
+                    string after = rawHost.Substring(closeIdx + 1);
+                    rawHost = rawHost.Substring(1, closeIdx - 1);
+                    if (after.StartsWith(":", StringComparison.Ordinal) && after.Length > 1)
+                    {
+                        rawPort = after.Substring(1).Trim();
+                        ToolboxServerHostInput.Text = rawHost;
+                        ToolboxServerPortInput.Text = rawPort;
+                    }
+                }
+            }
+            else if (rawHost.Count(c => c == ':') == 1)
+            {
+                int colon = rawHost.IndexOf(':');
+                string parsedHost = rawHost.Substring(0, colon).Trim();
+                string parsedPort = rawHost.Substring(colon + 1).Trim();
+                if (!string.IsNullOrEmpty(parsedHost) && int.TryParse(parsedPort, out int p) && p >= 1 && p <= 65535)
+                {
+                    rawHost = parsedHost;
+                    rawPort = parsedPort;
+                    ToolboxServerHostInput.Text = rawHost;
+                    ToolboxServerPortInput.Text = rawPort;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(rawPort))
+            {
+                rawPort = "25565";
+                ToolboxServerPortInput.Text = rawPort;
+            }
+
+            if (!int.TryParse(rawPort, out int port) || port < 1 || port > 65535)
+            {
+                ShowToolboxStatusError("端口号必须是 1 ~ 65535 之间的整数");
+                return;
+            }
+
+            _toolboxQuerying = true;
+            ToolboxQueryServerButton.IsEnabled = false;
+            ToolboxQueryServerButtonText.Text = "查询中…";
+            ShowToolboxStatusLoading($"{rawHost}:{port}");
+
+            try
+            {
+                Multicast.ServerStatusResult res = await Multicast.ProbeServerStatusAsync(rawHost, port, 5000);
+                RenderToolboxServerResult(res);
+            }
+            catch (Exception ex)
+            {
+                ShowToolboxStatusError("查询异常：" + ex.Message);
+            }
+            finally
+            {
+                _toolboxQuerying = false;
+                ToolboxQueryServerButton.IsEnabled = true;
+                ToolboxQueryServerButtonText.Text = "查询状态";
+            }
+        }
+
+        private void ShowToolboxStatusLoading(string endpoint)
+        {
+            ToolboxServerResultBorder.Visibility = Visibility.Visible;
+            ToolboxServerIconFrame.Visibility = Visibility.Collapsed;
+            ToolboxServerIconImage.Source = null;
+            ToolboxStatusBadge.Background = new SolidColorBrush(Color.FromArgb(0x24, 0x3B, 0x82, 0xF6));
+            ToolboxStatusBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6));
+            ToolboxStatusBadgeText.Text = "探测中";
+            ToolboxServerTitleText.Text = endpoint;
+            ToolboxServerLatencyText.Text = "正在连接并探测服务器状态…";
+            ToolboxServerMetaText.Visibility = Visibility.Collapsed;
+            ToolboxServerMotdText.Visibility = Visibility.Collapsed;
+            ToolboxServerPlayersText.Visibility = Visibility.Collapsed;
+        }
+
+        private void ShowToolboxStatusError(string message)
+        {
+            ToolboxServerResultBorder.Visibility = Visibility.Visible;
+            ToolboxServerIconFrame.Visibility = Visibility.Collapsed;
+            ToolboxServerIconImage.Source = null;
+            ToolboxStatusBadge.Background = new SolidColorBrush(Color.FromArgb(0x26, 0xEF, 0x44, 0x44));
+            ToolboxStatusBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+            ToolboxStatusBadgeText.Text = "无法连接";
+            ToolboxServerTitleText.Text = "查询失败";
+            ToolboxServerLatencyText.Text = string.Empty;
+            ToolboxServerMetaText.Text = message;
+            ToolboxServerMetaText.Visibility = Visibility.Visible;
+            ToolboxServerMotdText.Visibility = Visibility.Collapsed;
+            ToolboxServerPlayersText.Visibility = Visibility.Collapsed;
+        }
+
+        private void RenderToolboxServerResult(Multicast.ServerStatusResult res)
+        {
+            ToolboxServerResultBorder.Visibility = Visibility.Visible;
+            ToolboxServerIconFrame.Visibility = Visibility.Collapsed;
+            ToolboxServerIconImage.Source = null;
+
+            string endpoint = $"{res.Host}:{res.Port}";
+            if (!res.TcpReachable)
+            {
+                ShowToolboxStatusError(res.ErrorMessage ?? "目标服务器不可达或连接超时。");
+                ToolboxServerTitleText.Text = endpoint;
+                return;
+            }
+
+            ToolboxStatusBadge.Background = new SolidColorBrush(Color.FromArgb(0x24, 0x10, 0xB9, 0x81));
+            ToolboxStatusBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+            ToolboxServerTitleText.Text = endpoint;
+            ToolboxServerLatencyText.Text = $"延迟 {res.LatencyMs} ms";
+
+            if (res.IsMinecraft)
+            {
+                ToolboxStatusBadgeText.Text = "MC 在线";
+
+                var metaParts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(res.VersionName))
+                {
+                    string ver = res.ProtocolVersion.HasValue
+                        ? $"版本：{res.VersionName}（协议 {res.ProtocolVersion.Value}）"
+                        : $"版本：{res.VersionName}";
+                    metaParts.Add(ver);
+                }
+                if (res.PlayersOnline.HasValue)
+                {
+                    string players = res.PlayersMax.HasValue && res.PlayersMax.Value > 0
+                        ? $"在线人数：{res.PlayersOnline.Value}/{res.PlayersMax.Value}"
+                        : $"在线人数：{res.PlayersOnline.Value}";
+                    metaParts.Add(players);
+                }
+
+                ToolboxServerMetaText.Text = metaParts.Count > 0 ? string.Join("   |   ", metaParts) : "Minecraft Java 服务端在线";
+                ToolboxServerMetaText.Visibility = Visibility.Visible;
+
+                if (!string.IsNullOrWhiteSpace(res.MotdText))
+                {
+                    ToolboxServerMotdText.Text = res.MotdText;
+                    ToolboxServerMotdText.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    ToolboxServerMotdText.Visibility = Visibility.Collapsed;
+                }
+
+                if (res.SamplePlayers != null && res.SamplePlayers.Count > 0)
+                {
+                    ToolboxServerPlayersText.Text = "在线玩家样本：" + string.Join("、", res.SamplePlayers);
+                    ToolboxServerPlayersText.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    ToolboxServerPlayersText.Visibility = Visibility.Collapsed;
+                }
+
+                if (!string.IsNullOrWhiteSpace(res.FaviconBase64))
+                {
+                    try
+                    {
+                        byte[] bytes = Convert.FromBase64String(res.FaviconBase64);
+                        using (var ms = new MemoryStream(bytes))
+                        {
+                            var bmp = new BitmapImage();
+                            bmp.BeginInit();
+                            bmp.CacheOption = BitmapCacheOption.OnLoad;
+                            bmp.StreamSource = ms;
+                            bmp.EndInit();
+                            bmp.Freeze();
+                            ToolboxServerIconImage.Source = bmp;
+                            ToolboxServerIconFrame.Visibility = Visibility.Visible;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            else
+            {
+                ToolboxStatusBadgeText.Text = "端口开放";
+                ToolboxServerMetaText.Text = "TCP 端口连通正常，但未返回 Minecraft Java SLP 信息（可能是其他游戏服务或普通 TCP 端口）。";
+                ToolboxServerMetaText.Visibility = Visibility.Visible;
+                ToolboxServerMotdText.Visibility = Visibility.Collapsed;
+                ToolboxServerPlayersText.Visibility = Visibility.Collapsed;
+            }
         }
 
         private DiagnosticContext BuildDiagnosticContext()
