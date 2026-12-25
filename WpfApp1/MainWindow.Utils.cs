@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net.Http;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -165,6 +166,35 @@ namespace OPL_WpfApp
         private void OpenReleaseNotes_Click(object sender, RoutedEventArgs e)
         {
             OpenReleaseNotesDialog(isPostUpdate: false);
+        }
+
+        private void OpenNetworkDiagnostics_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new minui.NetworkDiagnosticsWindow(BuildDiagnosticContext)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+        }
+
+        private DiagnosticContext BuildDiagnosticContext()
+        {
+            var nodes = new List<OpenP2pNode>();
+            if (ServersCombo?.ItemsSource is IEnumerable<OpenP2pNode> source)
+                nodes.AddRange(source);
+
+            int connectedCount = on ? state.Values.Count(v => v == 2) : 0;
+
+            return new DiagnosticContext
+            {
+                LocalUid = LocalUid,
+                SelectedNode = GetSelectedNode(),
+                AvailableNodes = nodes,
+                CurrentConfig = sjson?.config,
+                IsServiceRunning = on,
+                IsEasyTierRunning = eton,
+                ConnectedTunnelCount = connectedCount
+            };
         }
 
         private void OpenReleaseNotesDialog(bool isPostUpdate)

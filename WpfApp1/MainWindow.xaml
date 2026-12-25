@@ -117,6 +117,13 @@
                             <TextBlock Text="管理点对点端口转发隧道，拖动左侧把手可调整排序" Style="{StaticResource PageSubtitleStyle}"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="NetworkDiagnosticsButton" Click="OpenNetworkDiagnostics_Click" Height="34" Padding="13,0" Margin="0,0,8,0"
+                                    ToolTip="一键检测 NAT 类型、IPv6、代理/加速器、节点延迟与本地端口">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.DesktopPulse_16_Regular}" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="网络诊断" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                             <Button x:Name="QuickAddButton" Click="Quick_Add" Height="34" Padding="14,0" Margin="0,0,8,0"
                                     ToolTip="从剪贴板中的联机码自动添加">
                                 <StackPanel Orientation="Horizontal">

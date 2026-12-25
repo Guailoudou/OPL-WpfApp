@@ -288,6 +288,7 @@
     <Compile Include="cs\AddMpPreference.cs" />
     <Compile Include="cs\Heart.cs" />
     <Compile Include="cs\FastP2pSupport.cs" />
+    <Compile Include="cs\NetworkDiagnosticService.cs" />
     <Compile Include="cs\OpenP2pLogParser.cs" />
     <Compile Include="cs\TelemetryService.cs" />
     <Compile Include="cs\Multicast.cs" />
@@ -330,6 +331,9 @@
     </Compile>
     <Compile Include="minui\ReleaseNotesWindow.xaml.cs">
       <DependentUpon>ReleaseNotesWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="minui\NetworkDiagnosticsWindow.xaml.cs">
+      <DependentUpon>NetworkDiagnosticsWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="cs\LocalPorts.cs" />
     <Page Include="AppColors.xaml">
@@ -391,6 +395,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="minui\ReleaseNotesWindow.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="minui\NetworkDiagnosticsWindow.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
