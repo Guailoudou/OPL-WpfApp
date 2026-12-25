@@ -65,7 +65,8 @@ namespace OPL_WpfApp
             }
 
             string verPart = string.IsNullOrWhiteSpace(info.VersionName) ? "Minecraft" : $"Minecraft {info.VersionName}";
-            return (badge, $"{verPart} · {playersDesc}（已开启局域网发现）");
+            string latencyPart = info.LatencyMs.HasValue && info.LatencyMs.Value > 0 ? $" · 延迟 {info.LatencyMs.Value} ms" : string.Empty;
+            return (badge, $"{verPart} · {playersDesc}{latencyPart}（已开启局域网发现）");
         }
 
         private string ResolveTunnelConnectMode(string stateKey, bool enabled)

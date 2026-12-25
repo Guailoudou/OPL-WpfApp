@@ -38,6 +38,7 @@ namespace userdata
             public string VersionName { get; set; }
             public int? PlayersOnline { get; set; }
             public int? PlayersMax { get; set; }
+            public int? LatencyMs { get; set; }
         }
 
         public sealed class ServerStatusResult
@@ -113,7 +114,7 @@ namespace userdata
 
                 for (int attempt = 1; attempt <= SlpMaxAttempts && !ct.IsCancellationRequested; attempt++)
                 {
-                    SlpProbeResult probe = await ProbeMinecraftSlpAsync(srcPort, SlpProbeTimeoutMs, ct).ConfigureAwait(false);
+                    ServerStatusResult probe = await ProbeServerStatusAsync("127.0.0.1", srcPort, SlpProbeTimeoutMs, ct).ConfigureAwait(false);
                     if (ct.IsCancellationRequested)
                         return;
 
@@ -122,12 +123,7 @@ namespace userdata
                         string motd = BuildMotd(tunnelName, probe.VersionName);
                         string reason = BuildSlpLogReason(probe);
                         AddOrUpdateEntry(generation, srcPort, tunnelName, motd, slpVerified: true, reason: reason);
-                        NotifyMcStatusChanged(srcPort, new McServerInfo
-                        {
-                            VersionName = probe.VersionName,
-                            PlayersOnline = probe.PlayersOnline,
-                            PlayersMax = probe.PlayersMax
-                        });
+                        NotifyMcStatusChanged(srcPort, ToMcServerInfo(probe));
                         return;
                     }
 
@@ -361,7 +357,7 @@ namespace userdata
         {
             try
             {
-                SlpProbeResult probe = await ProbeMinecraftSlpAsync(port, SlpProbeTimeoutMs, ct).ConfigureAwait(false);
+                ServerStatusResult probe = await ProbeServerStatusAsync("127.0.0.1", port, SlpProbeTimeoutMs, ct).ConfigureAwait(false);
                 bool shouldNotify = false;
                 lock (Sync)
                 {
@@ -378,14 +374,7 @@ namespace userdata
                 }
 
                 if (shouldNotify)
-                {
-                    NotifyMcStatusChanged(port, new McServerInfo
-                    {
-                        VersionName = probe.VersionName,
-                        PlayersOnline = probe.PlayersOnline,
-                        PlayersMax = probe.PlayersMax
-                    });
-                }
+                    NotifyMcStatusChanged(port, ToMcServerInfo(probe));
             }
             catch
             {
@@ -426,7 +415,18 @@ namespace userdata
             return McKeywordRegex.IsMatch(tunnelName);
         }
 
-        private static string BuildSlpLogReason(SlpProbeResult probe)
+        private static McServerInfo ToMcServerInfo(ServerStatusResult probe)
+        {
+            return new McServerInfo
+            {
+                VersionName = probe.VersionName,
+                PlayersOnline = probe.PlayersOnline,
+                PlayersMax = probe.PlayersMax,
+                LatencyMs = probe.LatencyMs > 0 ? probe.LatencyMs : (int?)null
+            };
+        }
+
+        private static string BuildSlpLogReason(ServerStatusResult probe)
         {
             var sb = new StringBuilder("SLP 识别为 MC");
             if (!string.IsNullOrEmpty(probe.VersionName))
@@ -439,6 +439,8 @@ namespace userdata
                 else
                     sb.Append(probe.PlayersOnline.Value).Append(" 人");
             }
+            if (probe.LatencyMs > 0)
+                sb.Append("，延迟 ").Append(probe.LatencyMs).Append(" ms");
             return sb.ToString();
         }
 
@@ -470,86 +472,9 @@ namespace userdata
             return cleaned.Length > 36 ? cleaned.Substring(0, 36) : cleaned;
         }
 
-        internal readonly struct SlpProbeResult
-        {
-            public bool IsMinecraft { get; }
-            public string VersionName { get; }
-            public int? PlayersOnline { get; }
-            public int? PlayersMax { get; }
-
-            public SlpProbeResult(bool isMinecraft, string versionName, int? playersOnline, int? playersMax)
-            {
-                IsMinecraft = isMinecraft;
-                VersionName = versionName;
-                PlayersOnline = playersOnline;
-                PlayersMax = playersMax;
-            }
-        }
-
         /// <summary>
-        /// 向本地转发端口发送标准 Minecraft Java Server List Ping (SLP) 状态请求以识别 MC 服务端。
-        /// </summary>
-        internal static async Task<SlpProbeResult> ProbeMinecraftSlpAsync(int port, int timeoutMs, CancellationToken ct)
-        {
-            using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
-            {
-                linkedCts.CancelAfter(timeoutMs);
-                CancellationToken token = linkedCts.Token;
-
-                using (var tcp = new TcpClient(AddressFamily.InterNetwork))
-                using (token.Register(() => { try { tcp.Close(); } catch { } }))
-                {
-                    try
-                    {
-                        await tcp.ConnectAsync(IPAddress.Loopback, port).ConfigureAwait(false);
-                        NetworkStream stream = tcp.GetStream();
-
-                        byte[] handshake = BuildSlpHandshakePacket("127.0.0.1", (ushort)port);
-                        byte[] payload = new byte[handshake.Length + 2];
-                        Buffer.BlockCopy(handshake, 0, payload, 0, handshake.Length);
-                        payload[handshake.Length] = 0x01;
-                        payload[handshake.Length + 1] = 0x00; // Status Request
-
-                        await stream.WriteAsync(payload, 0, payload.Length, token).ConfigureAwait(false);
-                        await stream.FlushAsync(token).ConfigureAwait(false);
-
-                        int packetLen = await ReadVarIntAsync(stream, token).ConfigureAwait(false);
-                        if (packetLen <= 0 || packetLen > 1024 * 1024)
-                            return default;
-
-                        int packetId = await ReadVarIntAsync(stream, token).ConfigureAwait(false);
-                        if (packetId != 0x00)
-                            return default;
-
-                        int jsonLen = await ReadVarIntAsync(stream, token).ConfigureAwait(false);
-                        if (jsonLen <= 0 || jsonLen > 512 * 1024)
-                            return default;
-
-                        byte[] jsonBytes = await ReadExactAsync(stream, jsonLen, token).ConfigureAwait(false);
-                        if (jsonBytes == null)
-                            return default;
-
-                        string json = Encoding.UTF8.GetString(jsonBytes);
-                        JObject obj = JObject.Parse(json);
-                        bool looksLikeMc = obj["version"] != null || obj["players"] != null || obj["description"] != null;
-                        if (!looksLikeMc)
-                            return default;
-
-                        string versionName = obj["version"]?["name"]?.Value<string>();
-                        int? playersOnline = TryReadNullableInt(obj["players"]?["online"]);
-                        int? playersMax = TryReadNullableInt(obj["players"]?["max"]);
-                        return new SlpProbeResult(true, versionName, playersOnline, playersMax);
-                    }
-                    catch
-                    {
-                        return default;
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// 探测指定主机与端口的服务器状态（先测 TCP 连通与延迟，再尝试 Minecraft Java SLP 解析版本、人数、MOTD 与图标）。
+        /// 探测指定主机与端口的服务器状态（先测 TCP 连通，再尝试 Minecraft Java SLP 解析版本、人数、MOTD、图标与真实 Ping 延迟）。
+        /// 隧道列表 MC 识别与工具箱服务器查询统一共用此接口。
         /// </summary>
         public static async Task<ServerStatusResult> ProbeServerStatusAsync(string host, int port, int timeoutMs = 4500, CancellationToken ct = default)
         {
