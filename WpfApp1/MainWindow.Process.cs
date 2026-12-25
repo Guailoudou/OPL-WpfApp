@@ -1138,11 +1138,14 @@ namespace OPL_WpfApp
                         if (string.Equals(ev.Protocol, "tcp", StringComparison.OrdinalIgnoreCase))
                         {
                             StartTcpKeepAlive(ev.StateKey, ev.Port);
-                            if (!Multicast.IsMulticastOpen() && tcpnum == 1)
-                            {
-                                Multicast.SetSrcPort(ev.Port);
-                                _ = Multicast.Seed();
-                            }
+                            userdata.App matchedApp = sjson?.config?.Apps?.Find(a =>
+                                a != null && a.Enabled != 0 &&
+                                string.Equals(a.Protocol, "tcp", StringComparison.OrdinalIgnoreCase) &&
+                                a.SrcPort == ev.Port);
+                            _ = Multicast.RegisterTcpTunnelAsync(
+                                ev.Port,
+                                matchedApp?.AppName,
+                                matchedApp?.DstPort ?? 0);
                         }
                         break;
 
@@ -1151,6 +1154,8 @@ namespace OPL_WpfApp
                         state[ev.StateKey] = 1;
                         _tunnelConnectModes.Remove(ev.StateKey);
                         StopTcpKeepAlive(ev.StateKey);
+                        if (string.Equals(ev.Protocol, "tcp", StringComparison.OrdinalIgnoreCase))
+                            Multicast.UnregisterPort(ev.Port);
                         UpdateTunnelStatus(ev.StateKey);
                         UpdateFastP2pSuggestWatchdog(Interlocked.Read(ref _processGeneration));
                         UpdateTrayStatus();
