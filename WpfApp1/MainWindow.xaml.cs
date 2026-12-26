@@ -50,6 +50,7 @@ namespace OPL_WpfApp
         {
             InitializeComponent();
             Multicast.McStatusChanged += OnMcStatusChanged;
+            InitRoomModeUi();
             LoadEasyTierPeers();
             WindowHelper.CenterOnScreen(this);
             Logger logger = new Logger(richOutput);

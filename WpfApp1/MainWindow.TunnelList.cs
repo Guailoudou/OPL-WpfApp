@@ -166,6 +166,7 @@ namespace OPL_WpfApp
                 var resolved = ResolveTunnelStatus(stateKey, true);
                 tunellipse.Fill = resolved.brush;
             }
+            RefreshActiveRoomPortsList();
         }
 
         /// <summary>
@@ -192,6 +193,7 @@ namespace OPL_WpfApp
                         tunellipse.Fill = resolved.brush;
                 }
             }
+            RefreshActiveRoomPortsList();
         }
 
         public bool ShowTunnelErrorByKey(string stateKey, string message, int durationSeconds = 10)

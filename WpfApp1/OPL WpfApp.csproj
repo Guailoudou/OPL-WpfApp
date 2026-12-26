@@ -289,6 +289,10 @@
     <Compile Include="cs\Heart.cs" />
     <Compile Include="cs\FastP2pSupport.cs" />
     <Compile Include="cs\NetworkDiagnosticService.cs" />
+    <Compile Include="cs\RoomService.cs" />
+    <Compile Include="MainWindow.Room.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="cs\OpenP2pLogParser.cs" />
     <Compile Include="cs\TelemetryService.cs" />
     <Compile Include="cs\Multicast.cs" />

@@ -529,6 +529,7 @@ namespace OPL_WpfApp
             ClearAllPersistentTunnelErrors();
             ClearAllTunnelHints();
             ClearPersistentGlobalError();
+            CleanupRoomSessionOnStop();
             RefreshTunnelStatuses();
             UpdateTrayStatus();
 
