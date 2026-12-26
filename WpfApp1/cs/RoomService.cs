@@ -21,54 +21,6 @@ namespace userdata
         public string Name { get; set; }
     }
 
-    internal sealed class PublicRoomDto
-    {
-        [JsonProperty("code")]
-        public string Code { get; set; }
-
-        [JsonProperty("game")]
-        public string Game { get; set; }
-
-        [JsonProperty("name")]
-        public string Name { get; set; }
-
-        [JsonProperty("tag")]
-        public string Tag { get; set; }
-
-        [JsonProperty("description")]
-        public string Description { get; set; }
-
-        [JsonProperty("nodeId")]
-        public string NodeId { get; set; }
-
-        [JsonProperty("nodeName")]
-        public string NodeName { get; set; }
-
-        [JsonProperty("dualCore")]
-        public bool DualCore { get; set; }
-
-        [JsonProperty("hasPassword")]
-        public bool HasPassword { get; set; }
-
-        [JsonProperty("portCount")]
-        public int PortCount { get; set; }
-
-        [JsonProperty("mcVersion")]
-        public string McVersion { get; set; }
-
-        [JsonProperty("playersOnline")]
-        public int PlayersOnline { get; set; }
-
-        [JsonProperty("playersMax")]
-        public int PlayersMax { get; set; }
-
-        [JsonProperty("memberCount")]
-        public int MemberCount { get; set; }
-
-        [JsonProperty("createdAt")]
-        public long CreatedAt { get; set; }
-    }
-
     internal sealed class CreateRoomRequest
     {
         [JsonProperty("hostUid")]
@@ -302,28 +254,6 @@ namespace userdata
             return $"服务器返回错误（HTTP {statusCode}）";
         }
 
-        public async Task<List<PublicRoomDto>> ListPublicRoomsAsync(string query, bool noPwdOnly, CancellationToken ct = default)
-        {
-            var qs = new List<string>();
-            if (!string.IsNullOrWhiteSpace(query))
-                qs.Add("q=" + Uri.EscapeDataString(query.Trim()));
-            if (noPwdOnly)
-                qs.Add("noPwd=1");
-            string path = "/api/v1/rooms/public" + (qs.Count > 0 ? "?" + string.Join("&", qs) : string.Empty);
-
-            using (HttpRequestMessage req = CreateRequest(HttpMethod.Get, path))
-            using (HttpResponseMessage resp = await Client.SendAsync(req, ct).ConfigureAwait(false))
-            {
-                string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode)
-                    throw new InvalidOperationException(ExtractErrorMessage(text, (int)resp.StatusCode));
-
-                var root = JObject.Parse(text);
-                var rooms = root["rooms"]?.ToObject<List<PublicRoomDto>>();
-                return rooms ?? new List<PublicRoomDto>();
-            }
-        }
-
         public async Task<CreateRoomResponse> CreateRoomAsync(CreateRoomRequest input, CancellationToken ct = default)
         {
             using (HttpRequestMessage req = CreateRequest(HttpMethod.Post, "/api/v1/rooms", input))
@@ -398,18 +328,6 @@ namespace userdata
                 }
             }
             catch { }
-        }
-
-        public async Task ReportRoomAsync(string code, string reason, CancellationToken ct = default)
-        {
-            var payload = new { reason = reason ?? string.Empty };
-            using (HttpRequestMessage req = CreateRequest(HttpMethod.Post, $"/api/v1/rooms/{Uri.EscapeDataString(code)}/report", payload))
-            using (HttpResponseMessage resp = await Client.SendAsync(req, ct).ConfigureAwait(false))
-            {
-                string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode)
-                    throw new InvalidOperationException(ExtractErrorMessage(text, (int)resp.StatusCode));
-            }
         }
     }
 }
