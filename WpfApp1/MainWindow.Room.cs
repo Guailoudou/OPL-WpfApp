@@ -47,8 +47,10 @@ namespace OPL_WpfApp
             public string Protocol { get; set; } = "tcp";
             public int Port { get; set; }
             public string Name { get; set; }
+            public bool IsAutoDetected { get; set; }
             public string ProtocolUpper => (Protocol ?? "tcp").ToUpperInvariant();
-            public string DisplayText => $"{ProtocolUpper} {Port}" + (string.IsNullOrWhiteSpace(Name) ? "" : $" · {Name}");
+            public string SourceTag => IsAutoDetected ? "[自动检测]" : "[手动]";
+            public string DisplayText => $"{ProtocolUpper} {Port}" + (string.IsNullOrWhiteSpace(Name) ? "" : $" · {Name}") + $"  {SourceTag}";
         }
 
         private sealed class PlazaRoomCardViewModel
@@ -201,8 +203,42 @@ namespace OPL_WpfApp
             }
         }
 
+        private void RoomPublicCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            bool isPublic = RoomPublicCheck?.IsChecked == true;
+            if (RoomManualPortRow != null)
+                RoomManualPortRow.Visibility = isPublic ? Visibility.Collapsed : Visibility.Visible;
+            if (RoomPublicPortHintBanner != null)
+                RoomPublicPortHintBanner.Visibility = isPublic ? Visibility.Visible : Visibility.Collapsed;
+
+            if (isPublic)
+            {
+                // 切换为公开广场模式时，移除所有手动端口，强制通过自动检测设置
+                for (int i = _roomDraftPorts.Count - 1; i >= 0; i--)
+                {
+                    if (!_roomDraftPorts[i].IsAutoDetected)
+                        _roomDraftPorts.RemoveAt(i);
+                }
+            }
+            else if (_roomDraftPorts.Count == 0)
+            {
+                _roomDraftPorts.Add(new RoomDraftPortItem
+                {
+                    Protocol = "tcp",
+                    Port = 25565,
+                    Name = "Minecraft 游戏端口",
+                    IsAutoDetected = false
+                });
+            }
+        }
+
         private void AddRoomDraftPort_Click(object sender, RoutedEventArgs e)
         {
+            if (RoomPublicCheck?.IsChecked == true)
+            {
+                MessageBox.Show("公开到联机广场的房间不允许手动设置端口，请使用「自动检测 MC 端口」。", "提示");
+                return;
+            }
             string proto = (RoomAddPortProtoCombo?.SelectedItem as ComboBoxItem)?.Content?.ToString()?.ToLowerInvariant() ?? "tcp";
             string rawPort = (RoomAddPortNumberInput?.Text ?? string.Empty).Trim();
             string remark = (RoomAddPortNameInput?.Text ?? string.Empty).Trim();
@@ -251,60 +287,87 @@ namespace OPL_WpfApp
 
             _roomLanDetecting = true;
             DetectRoomMcPortButton.IsEnabled = false;
-            DetectRoomMcPortButtonText.Text = "监听局域网中(5s)…";
+            DetectRoomMcPortButtonText.Text = "检测 MC 端口中…";
 
             var listener = new Multicast();
-            var tcs = new TaskCompletionSource<int?>();
+            var lanTcs = new TaskCompletionSource<int?>();
             listener.DataReceived += (s, msg) =>
             {
                 Match m = Regex.Match(msg ?? string.Empty, @"\[AD\](\d+)\[/AD\]");
                 if (m.Success && int.TryParse(m.Groups[1].Value, out int p))
-                    tcs.TrySetResult(p);
+                    lanTcs.TrySetResult(p);
             };
 
             try
             {
+                // 同时监听 MC 局域网广播（4s）并探测本地默认 25565 MC 服务端
                 _ = listener.StartListeningAsync();
-                Task completed = await Task.WhenAny(tcs.Task, Task.Delay(5000));
+                Task<Multicast.ServerStatusResult> local25565Task = Multicast.ProbeServerStatusAsync("127.0.0.1", 25565, 1800);
+                Task lanWaitTask = Task.WhenAny(lanTcs.Task, Task.Delay(4000));
+                await Task.WhenAll(local25565Task, lanWaitTask);
                 listener.StopListening();
 
-                if (completed == tcs.Task && tcs.Task.Result.HasValue)
+                var detected = new List<(int Port, string Label)>();
+                if (lanTcs.Task.IsCompleted && lanTcs.Task.Result.HasValue)
+                    detected.Add((lanTcs.Task.Result.Value, "MC 局域网世界"));
+                if (local25565Task.Result != null && local25565Task.Result.IsMinecraft &&
+                    !detected.Any(d => d.Port == 25565))
                 {
-                    int detectedPort = tcs.Task.Result.Value;
-                    if (!RoomService.TryValidatePort(detectedPort, out string err))
-                    {
-                        MessageBox.Show(err, "端口受限");
-                        return;
-                    }
-                    // 若列表仅含默认 25565，直接替换为检测到的局域网端口；否则追加
-                    if (_roomDraftPorts.Count == 1 && _roomDraftPorts[0].Port == 25565 && _roomDraftPorts[0].Protocol == "tcp")
-                        _roomDraftPorts.Clear();
+                    string ver = string.IsNullOrWhiteSpace(local25565Task.Result.VersionName)
+                        ? "MC 本地服务端"
+                        : $"MC {local25565Task.Result.VersionName}";
+                    detected.Add((25565, ver));
+                }
 
-                    if (!_roomDraftPorts.Any(p => p.Protocol == "tcp" && p.Port == detectedPort))
+                if (detected.Count > 0)
+                {
+                    bool isPublic = RoomPublicCheck?.IsChecked == true;
+                    // 若列表仅含默认手动 25565 或处于公开模式，先清理手动项
+                    for (int i = _roomDraftPorts.Count - 1; i >= 0; i--)
                     {
+                        if (!_roomDraftPorts[i].IsAutoDetected && (isPublic || (_roomDraftPorts.Count == 1 && _roomDraftPorts[0].Port == 25565)))
+                            _roomDraftPorts.RemoveAt(i);
+                    }
+
+                    int added = 0;
+                    foreach (var d in detected)
+                    {
+                        if (!RoomService.TryValidatePort(d.Port, out string err))
+                        {
+                            MessageBox.Show(err, "端口受限");
+                            continue;
+                        }
+                        RoomDraftPortItem existing = _roomDraftPorts.FirstOrDefault(p => p.Protocol == "tcp" && p.Port == d.Port);
+                        if (existing != null)
+                        {
+                            _roomDraftPorts.Remove(existing);
+                        }
                         _roomDraftPorts.Add(new RoomDraftPortItem
                         {
                             Protocol = "tcp",
-                            Port = detectedPort,
-                            Name = "MC 局域网世界"
+                            Port = d.Port,
+                            Name = d.Label,
+                            IsAutoDetected = true
                         });
+                        added++;
                     }
-                    Logger.Log($"[提示] 房间模式已自动检测到 MC 局域网端口：{detectedPort}");
+                    if (added > 0)
+                        Logger.Log($"[提示] 房间模式已自动检测到 {added} 个 Minecraft 端口：" + string.Join(", ", detected.Select(x => x.Port)));
                 }
                 else
                 {
-                    MessageBox.Show("5 秒内未检测到 Minecraft 局域网广播。\n请先在 MC 存档内点击「对局域网开放」，再重新检测，或直接手动输入端口。", "未检测到端口");
+                    MessageBox.Show("未检测到运行中的 Minecraft 局域网世界或本地 25565 服务端。\n请先在 MC 存档内点击「对局域网开放」（或启动本地服务端），再重新检测。", "未检测到 MC 端口");
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show("检测 MC 局域网端口失败：" + ex.Message, "提示");
+                MessageBox.Show("检测 MC 端口失败：" + ex.Message, "提示");
             }
             finally
             {
                 _roomLanDetecting = false;
                 DetectRoomMcPortButton.IsEnabled = true;
-                DetectRoomMcPortButtonText.Text = "检测 MC 局域网端口";
+                DetectRoomMcPortButtonText.Text = "自动检测 MC 端口";
             }
         }
 
@@ -319,9 +382,14 @@ namespace OPL_WpfApp
                 return;
             }
 
+            bool isPublic = RoomPublicCheck?.IsChecked == true;
             if (_roomDraftPorts.Count == 0)
             {
-                MessageBox.Show("请至少添加 1 个需要开放的 Minecraft 端口。", "提示");
+                MessageBox.Show(
+                    isPublic
+                        ? "公开到联机广场的房间仅允许使用自动检测的端口，请先在 Minecraft 开启局域网或本地服务端，再点击「自动检测 MC 端口」。"
+                        : "请至少添加 1 个需要开放的 Minecraft 端口。",
+                    "提示");
                 return;
             }
 
@@ -334,9 +402,13 @@ namespace OPL_WpfApp
                 }
             }
 
-            bool isPublic = RoomPublicCheck?.IsChecked == true;
             if (isPublic)
             {
+                if (_roomDraftPorts.Any(p => !p.IsAutoDetected))
+                {
+                    MessageBox.Show("公开到联机广场的房间不允许手动设置端口，请先移除手动端口并点击「自动检测 MC 端口」获取端口。", "公开房间限制");
+                    return;
+                }
                 MessageBoxResult confirm = MessageBox.Show(
                     "开启「公开到联机广场」后，其他 OPL 玩家将可在广场看到此房间并连接到你开放的 Minecraft 端口。\n\n建议在游戏内开启白名单/备份存档，或设置房间密码。确认公开创建吗？",
                     "公开房间提示",

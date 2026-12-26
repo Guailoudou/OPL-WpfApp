@@ -499,10 +499,10 @@
                                                            Style="{StaticResource CaptionStyle}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                             </StackPanel>
                                             <Button Grid.Column="1" x:Name="DetectRoomMcPortButton" Click="DetectMcLanPortForRoom_Click"
-                                                    Height="30" Padding="10,0" VerticalAlignment="Top" ToolTip="自动监听 MC 局域网广播并填入端口">
+                                                    Height="30" Padding="10,0" VerticalAlignment="Top" ToolTip="自动检测本机 MC 局域网广播或 25565 服务端并填入端口">
                                                 <StackPanel Orientation="Horizontal">
                                                     <ui:FontIcon Icon="{x:Static ui:FluentSystemIcons.Sparkle_16_Regular}" FontSize="13" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                                    <TextBlock x:Name="DetectRoomMcPortButtonText" Text="检测 MC 局域网端口" FontSize="12" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="DetectRoomMcPortButtonText" Text="自动检测 MC 端口" FontSize="12" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Button>
                                         </Grid>
@@ -540,7 +540,7 @@
                                         </Grid>
 
                                         <!-- Open Ports Editor -->
-                                        <TextBlock Text="开放端口列表（禁止 SSH/RDP/数据库等系统敏感端口）" Style="{StaticResource FieldLabelStyle}" Margin="0,4,0,6"/>
+                                        <TextBlock x:Name="RoomPortsHeaderText" Text="开放端口列表（禁止 SSH/RDP/数据库等系统敏感端口；公开房间仅允许自动检测）" Style="{StaticResource FieldLabelStyle}" Margin="0,4,0,6"/>
                                         <ItemsControl x:Name="RoomDraftPortsList" Margin="0,0,0,8">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
@@ -566,7 +566,7 @@
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
 
-                                        <Grid Margin="0,0,0,12">
+                                        <Grid x:Name="RoomManualPortRow" Margin="0,0,0,12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="74"/>
                                                 <ColumnDefinition Width="86"/>
@@ -590,13 +590,21 @@
                                             </Button>
                                         </Grid>
 
+                                        <Border x:Name="RoomPublicPortHintBanner" Visibility="Collapsed" CornerRadius="6" Padding="10,7" Margin="0,0,0,12"
+                                                Background="#183B82F6" BorderBrush="#333B82F6" BorderThickness="1">
+                                            <TextBlock Text="公开到联机广场的房间不支持手动设置端口，请先在 Minecraft 开启局域网或本地服务端，再点击右上角「自动检测 MC 端口」。"
+                                                       FontSize="12" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource {x:Static ui:ThemeKeys.TextFillColorSecondaryBrushKey}}"/>
+                                        </Border>
+
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <CheckBox Grid.Column="0" x:Name="RoomPublicCheck" Content="公开到联机广场（默认仅凭房间号加入）"
-                                                      VerticalAlignment="Center"/>
+                                            <CheckBox Grid.Column="0" x:Name="RoomPublicCheck" Content="公开到联机广场（仅限自动检测端口）"
+                                                      VerticalAlignment="Center"
+                                                      Checked="RoomPublicCheck_Changed" Unchecked="RoomPublicCheck_Changed"/>
                                             <Button Grid.Column="1" x:Name="CreateRoomButton" Click="CreateRoom_Click"
                                                     Height="36" Padding="20,0"
                                                     Style="{StaticResource {x:Static ui:ThemeKeys.AccentButtonStyleKey}}">
